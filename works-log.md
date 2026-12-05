@@ -1,5 +1,28 @@
 # Works Log
 
+## 2026-12-05 — Server check and restart after the 0.5.7 deploy
+
+**Requests:** "서버상태 확인, 로그 확인, 특이사항 없는지 확인", then "서버 재시작, 커푸".
+
+**Check at 17:47** (read-only; the 4-day checkup script was not run, so its log position stays):
+- PID 15991 (0.5.7, engine 2.4.8 `382d899`), up since 17:38; healthy, 0 active, 0 queued.
+- Listener `127.0.0.1:7882` only; `SUPER_SEJONG_V2_SHADOW=1`.
+- Codex 0.174.0 and Claude 2.1.337 ready; documents available.
+- Tunnel: `/` gives 303 and `/api/status` gives 401 `LOGIN_REQUIRED`.
+- Since that start the log holds only the banner and one `model_catalog_updated` event; no errors, transforms or logins.
+- No job folders.
+- Hourly `portal-watchdog` ok at 17:00; `portal-checkup-4d` next at 2026-12-06 22:11.
+- Disk 83 GiB free, against 95 GiB on 12-02. The cause was not checked.
+
+**Restart:**
+- `SUPER_SEJONG_V2_SHADOW=1 … restart`, idle → PID 23388.
+- Afterwards: listener `127.0.0.1:7882`, flag set, ready with 2.4.8, both CLIs ready, external `/` 303, log written at 17:48:45.
+
+**Observation, not changed.**
+- `model_catalog_updated` with `removed: [gpt-5.6-sol, gpt-5.6-terra]` is logged at every start.
+- The reason: `ModelCatalog.discover` compares the live list with the previous options. At start those are `FALLBACK_MODEL_OPTIONS` in `src/engine/model-policy.ts`, which still list both models; Codex 0.174.0 hides them.
+- It is harmless, because the fallback is used only when discovery fails. Updating the fallback list would stop the repeated event.
+
 ## 2026-12-05 — Engine im-not-ai 382d899 (label 2.4.8), 0.5.7, deployed
 
 **Request:** "/Users/wisdom/wisdom_project/im-not-ai 최신코드 확인, 우리 서비스에 적용 및 머지진행 후 동작 테스트 후 서버재시작 후 커푸가지 진행".
