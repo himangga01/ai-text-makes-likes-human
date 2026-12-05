@@ -1,8 +1,8 @@
 diff --git a/vendor/humanize-engine/scripts/checks.py b/vendor/humanize-engine/scripts/checks.py
-index 67cfdd8..a03a7ee 100644
+index 22459f6..b8abbfe 100644
 --- a/vendor/humanize-engine/scripts/checks.py
 +++ b/vendor/humanize-engine/scripts/checks.py
-@@ -162,12 +162,46 @@ _HEADING_PREFIX = re.compile(
+@@ -170,12 +170,46 @@ _HEADING_PREFIX = re.compile(
  )
  _PROSE_ENDING = re.compile(r"(?:다|요|음|함|까)\s*[.?!]$")
  _DEF_LINE = re.compile(r"^\s*\d{1,3}\)\s")
@@ -50,7 +50,7 @@ index 67cfdd8..a03a7ee 100644
          s = line.strip()
          if not s or len(s) > 50:
              continue
-@@ -175,6 +209,8 @@ def extract_headings(text: str) -> list[tuple[str, str]]:
+@@ -183,6 +217,8 @@ def extract_headings(text: str) -> list[tuple[str, str]]:
              continue
          if not _HEADING_PREFIX.match(s):
              continue
@@ -59,7 +59,7 @@ index 67cfdd8..a03a7ee 100644
          if _PROSE_ENDING.search(s):  # short prose sentence, not a heading
              continue
          core = _HEADING_PREFIX.sub("", s).strip()
-@@ -208,7 +244,12 @@ def check_headings(original: str, output: str) -> list[Failure]:
+@@ -216,7 +252,12 @@ def check_headings(original: str, output: str) -> list[Failure]:
  # ("...증가했다.1)"). A space-preceded or line-leading "N) " is a footnote
  # DEFINITION label, not an inline marker. '(3)' style headings are excluded
  # by the '(' lookbehind; '(2024)' style years by the digit lookbehind.
@@ -73,7 +73,7 @@ index 67cfdd8..a03a7ee 100644
  _DEF_LABEL = re.compile(r"(?:^|(?<=\s))(\d{1,3})\)\s")
  _NUM_TOKEN = re.compile(r"\d+(?:[.,]\d+)*")
  
-@@ -227,15 +268,39 @@ def extract_inline_markers(text: str) -> list[tuple[str, int]]:
+@@ -235,15 +276,39 @@ def extract_inline_markers(text: str) -> list[tuple[str, int]]:
      return markers
  
  
@@ -116,7 +116,7 @@ index 67cfdd8..a03a7ee 100644
              continue
          labels = [(m.start(), m.group(1)) for m in _DEF_LABEL.finditer(line)]
          for i, (pos, num) in enumerate(labels):
-@@ -251,11 +316,14 @@ def _nearest_num_before(text: str, pos: int) -> str | None:
+@@ -280,15 +345,19 @@ def _nearest_num_before(text: str, pos: int) -> str | None:
      return nums[-1] if nums else None
  
  
@@ -126,24 +126,30 @@ index 67cfdd8..a03a7ee 100644
      fails: list[Failure] = []
      in_markers = extract_inline_markers(original)
      out_markers = extract_inline_markers(output)
--    if not in_markers and not extract_defs(original):
-+    cited = {num for num, _ in extract_inline_markers(document)} if document else set()
+     # A 「N) 」 line is a footnote definition only if the body carries a
+     # marker with the same number; otherwise it is a numbered list item
+-    # ("1) 2) 3)"), which a rewrite may legitimately touch.
+-    refs = _referenced_numbers(original)
+-    in_defs = {n: c for n, c in extract_defs(original).items() if n in refs}
++    # ("1) 2) 3)"), which a rewrite may legitimately touch. Markers of every
++    # style count (inline, superscript, bracket), taken from the whole
++    # document when ``original`` is one chunk of it, and the definition block
++    # must end the text or precede a heading (extract_defs).
++    cited = _referenced_numbers(original) | (_referenced_numbers(document) if document else set())
 +    in_defs = extract_defs(original, cited)
-+    if not in_markers and not in_defs:
+     if not in_markers and not in_defs:
          return fails  # original has no footnotes; nothing to protect
  
-     if len(out_markers) < len(in_markers):
-@@ -299,8 +367,7 @@ def check_footnotes(original: str, output: str) -> list[Failure]:
+@@ -338,7 +407,7 @@ def check_footnotes(original: str, output: str) -> list[Failure]:
                  f"(인접 수치 앵커 '{anchor}' → '{out_anchor}'): 인용 출처 변조 위험",
              ))
  
--    in_defs = extract_defs(original)
 -    out_defs = extract_defs(output)
 +    out_defs = extract_defs(output, cited)
      for num, content in in_defs.items():
          if num not in out_defs:
              fails.append(Failure(
-@@ -388,14 +455,26 @@ def check_numbers(original: str, output: str) -> list[Failure]:
+@@ -426,14 +495,26 @@ def check_numbers(original: str, output: str) -> list[Failure]:
  MIN_QUOTE_LEN = 8
  
  
@@ -177,10 +183,10 @@ index 67cfdd8..a03a7ee 100644
  
  
 diff --git a/vendor/humanize-engine/scripts/lexical_layer.py b/vendor/humanize-engine/scripts/lexical_layer.py
-index 1d2ccbf..e4ea677 100644
+index 2ff74f9..360ede2 100644
 --- a/vendor/humanize-engine/scripts/lexical_layer.py
 +++ b/vendor/humanize-engine/scripts/lexical_layer.py
-@@ -194,6 +194,7 @@ def restore(before: str, after: str, lexicon: dict | None = None) -> tuple[str,
+@@ -195,6 +195,7 @@ def restore(before: str, after: str, lexicon: dict | None = None) -> tuple[str,
          return after, [], []
      body, summary = rm._checks.split_summary_block(after)
      pairs = rm.align(rm._m._split_sentences(before_body), rm._m._split_sentences(body))
@@ -188,7 +194,7 @@ index 1d2ccbf..e4ea677 100644
      restored: list[dict] = []
      skipped: list[dict] = []
      for idx, (b, a) in enumerate(pairs):
-@@ -238,6 +239,17 @@ def restore(before: str, after: str, lexicon: dict | None = None) -> tuple[str,
+@@ -233,6 +234,17 @@ def restore(before: str, after: str, lexicon: dict | None = None) -> tuple[str,
          if neighbor_gap or (longer and len(foreign) >= rm.MERGE_FOREIGN_TOKENS):
              skipped.append({**rec, "reason": "문장 병합 의심 — 되돌리면 다른 명제가 사라진다"})
              continue
@@ -206,7 +212,7 @@ index 1d2ccbf..e4ea677 100644
          body = body.replace(a, b, 1)
          restored.append(rec)
      return body + summary, restored, skipped
-@@ -258,15 +270,18 @@ def main(argv: list[str] | None = None) -> int:
+@@ -253,15 +265,18 @@ def main(argv: list[str] | None = None) -> int:
      a = ap.parse_args(argv)
      try:
          if a.cmd == "hints":
@@ -327,10 +333,10 @@ index a368147..f762289 100644
          "--no-sanitize",
          action="store_true",
 diff --git a/vendor/humanize-engine/scripts/reassemble_chunks.py b/vendor/humanize-engine/scripts/reassemble_chunks.py
-index 6e32cc7..1d87af1 100644
+index ff8d917..791869c 100644
 --- a/vendor/humanize-engine/scripts/reassemble_chunks.py
 +++ b/vendor/humanize-engine/scripts/reassemble_chunks.py
-@@ -137,7 +137,7 @@ def main(argv: list[str] | None = None) -> int:
+@@ -144,7 +144,7 @@ def main(argv: list[str] | None = None) -> int:
  
      out = "".join(pieces)
      output_path = run_dir / args.output
@@ -340,11 +346,11 @@ index 6e32cc7..1d87af1 100644
      report = {
          "source_chars": len(text),
 diff --git a/vendor/humanize-engine/scripts/restore_modality.py b/vendor/humanize-engine/scripts/restore_modality.py
-index 7f6dd09..96712b8 100644
+index 8cc404b..433f726 100644
 --- a/vendor/humanize-engine/scripts/restore_modality.py
 +++ b/vendor/humanize-engine/scripts/restore_modality.py
-@@ -95,31 +95,68 @@ def _sim(a: str, b: str) -> float:
-     return 2 * inter / (sum(A.values()) + sum(B.values()))
+@@ -133,31 +133,68 @@ def has_split_neighbor(pairs: list[tuple[str, str]], idx: int) -> bool:
+     )
  
  
 +# 전체 DP 셀 수 상한. 이보다 크면(장문 전체 문서 검증) 대각선 띠 안에서만 정렬한다.
@@ -428,7 +434,7 @@ index 7f6dd09..96712b8 100644
              pairs.append((before[i - 1], ""))
              i -= 1
          else:
-@@ -215,6 +252,9 @@ def restore(before: str, after: str) -> tuple[str, list[dict], list[dict]]:
+@@ -246,6 +283,9 @@ def restore(before: str, after: str) -> tuple[str, list[dict], list[dict]]:
      editable_body, preserved_summary = _checks.split_summary_block(after)
      restored: list[dict] = []
      skipped: list[dict] = []
@@ -438,7 +444,7 @@ index 7f6dd09..96712b8 100644
      for loss in losses:
          # 유사도가 낮은 짝은 정렬 아티팩트일 수 있어 손대지 않는다. 다만 **보고는 남긴다** —
          # 예전에는 조용히 탈락시켜, 진짜 손실이 어디로 갔는지 흔적조차 남지 않았다.
-@@ -243,7 +283,22 @@ def restore(before: str, after: str) -> tuple[str, list[dict], list[dict]]:
+@@ -274,7 +314,22 @@ def restore(before: str, after: str) -> tuple[str, list[dict], list[dict]]:
                  }
              )
              continue
@@ -461,7 +467,7 @@ index 7f6dd09..96712b8 100644
          editable_body = editable_body.replace(loss["after"], replacement, 1)
          restored.append({**loss, "restored_as": replacement})
      return editable_body + preserved_summary, restored, skipped
-@@ -257,9 +312,9 @@ def main(argv: list[str] | None = None) -> int:
+@@ -288,9 +343,9 @@ def main(argv: list[str] | None = None) -> int:
      ap.add_argument("--json", action="store_true", help="보고를 JSON으로 stderr에 출력")
      args = ap.parse_args(argv)
  
@@ -473,7 +479,7 @@ index 7f6dd09..96712b8 100644
          after = f.read()
  
      result, restored, skipped = restore(before, after)
-@@ -279,7 +334,7 @@ def main(argv: list[str] | None = None) -> int:
+@@ -310,7 +365,7 @@ def main(argv: list[str] | None = None) -> int:
              print(f"  (보류) {s['after'][:40]} — {s['reason']}", file=sys.stderr)
  
      if args.out:
@@ -501,14 +507,17 @@ index a370936..e19025a 100644
      # 3) 특수 공백 → 보통 공백
      if normalize_spaces:
 diff --git a/vendor/humanize-engine/scripts/strip_injected_commas.py b/vendor/humanize-engine/scripts/strip_injected_commas.py
-index 1cbbd34..aa7fb03 100644
+index 16b3876..aa7fb03 100644
 --- a/vendor/humanize-engine/scripts/strip_injected_commas.py
 +++ b/vendor/humanize-engine/scripts/strip_injected_commas.py
-@@ -31,10 +31,21 @@ import sys
+@@ -31,13 +31,21 @@ import sys
  _CONN_COMMA_RE = re.compile(r"(고|며|지만|면서|는데|아서|어서|여서|해서|져서),(\s)")
  
  # 따옴표 스팬 — 이 안의 쉼표는 발화 원문이므로 불가침.
--_QUOTE_RE = re.compile(r"“[^”]*”|‘[^’]*’|\"[^\"]*\"|「[^」]*」|『[^』]*』")
+-# 문장 조각이 아니라 본문 전체에서 계산한다: 인용 안에 '. '가 있으면 조각 경계에서
+-# 짝이 깨져 인용 안 쉼표가 지워졌다. 줄바꿈은 넘지 않는다 — 짝 없는 따옴표 하나가
+-# 문서 끝까지 짝을 밀어내는 피해를 한 줄 안으로 가둔다.
+-_QUOTE_RE = re.compile(r"“[^”\n]*”|‘[^’\n]*’|\"[^\"\n]*\"|「[^」\n]*」|『[^』\n]*』")
 +# 문장이 아니라 **전체 텍스트**에서 찾는다: 여러 문장에 걸친 인용은 문장별로 나누면
 +# 여는 따옴표를 잃어 안쪽 쉼표가 지워진다. 문단(줄바꿈)은 넘지 않고, 숫자 뒤 "(인치)는 따옴표가 아니다.
 +_QUOTE_RE = re.compile(r"“[^”\n]*”|‘[^’\n]*’|(?<!\d)\"[^\"\n]*\"|「[^」\n]*」|『[^』\n]*』")
@@ -527,13 +536,11 @@ index 1cbbd34..aa7fb03 100644
  
  def _sentences(text: str) -> list[str]:
      return [s for s in _SENT_SPLIT.split(text) if s.strip()]
-@@ -44,18 +55,35 @@ def _norm(s: str) -> str:
+@@ -47,10 +55,26 @@ def _norm(s: str) -> str:
      return re.sub(r"\s+", " ", s.strip())
  
  
--def _strip_in_sentence(sent: str) -> tuple[str, int]:
--    """한 문장에서 따옴표 밖 연결어미 쉼표를 제거. (결과, 제거 수) 반환."""
--    spans = [m.span() for m in _QUOTE_RE.finditer(sent)]
+-def _strip_in_sentence(sent: str, offset: int, spans: list[tuple[int, int]]) -> tuple[str, int]:
 +def _in_noun_list(sent: str, m: re.Match) -> bool:
 +    if m.group(1) != "고":
 +        return False
@@ -549,17 +556,16 @@ index 1cbbd34..aa7fb03 100644
 +
 +def _strip_in_sentence(sent: str, quote_spans: list[tuple[int, int]] | None = None,
 +                       offset: int = 0) -> tuple[str, int]:
-+    """한 문장에서 따옴표 밖 연결어미 쉼표를 제거. (결과, 제거 수) 반환.
-+
+     """한 문장에서 따옴표 밖 연결어미 쉼표를 제거. (결과, 제거 수) 반환.
+ 
+-    spans는 본문 전체 기준 따옴표 구간, offset은 이 문장의 본문 내 시작 위치."""
 +    quote_spans는 전체 텍스트 기준 따옴표 범위이며 offset은 이 문장의 시작 위치다.
 +    """
 +    spans = quote_spans if quote_spans is not None else [m.span() for m in _QUOTE_RE.finditer(sent)]
  
      def in_quote(pos: int) -> bool:
--        return any(a <= pos < b for a, b in spans)
-+        return any(a <= offset + pos < b for a, b in spans)
- 
-     removed = 0
+         return any(a <= offset + pos < b for a, b in spans)
+@@ -59,7 +83,7 @@ def _strip_in_sentence(sent: str, offset: int, spans: list[tuple[int, int]]) ->
      out = []
      last = 0
      for m in _CONN_COMMA_RE.finditer(sent):
@@ -568,7 +574,7 @@ index 1cbbd34..aa7fb03 100644
              continue
          out.append(sent[last : m.start()])
          out.append(m.group(1) + m.group(2))
-@@ -75,20 +103,24 @@ def strip_injected(before: str, after: str, all_sentences: bool = False) -> tupl
+@@ -79,24 +103,24 @@ def strip_injected(before: str, after: str, all_sentences: bool = False) -> tupl
      total_removed = 0
      touched = 0
      parts: list[str] = []
@@ -576,10 +582,12 @@ index 1cbbd34..aa7fb03 100644
      # 문장 단위로 처리하되 원문 화이트스페이스를 보존하기 위해 split 지점을 기억한다.
      pieces = _SENT_SPLIT.split(after)
      seps = _SENT_SPLIT.findall(after)
+-    spans = [m.span() for m in _QUOTE_RE.finditer(after)]
+-    pos = 0
 +    offset = 0
      for i, piece in enumerate(pieces):
          if piece.strip() and _norm(piece) not in originals:
--            fixed, n = _strip_in_sentence(piece)
+-            fixed, n = _strip_in_sentence(piece, pos, spans)
 +            fixed, n = _strip_in_sentence(piece, quote_spans, offset)
              if n:
                  total_removed += n
@@ -587,14 +595,16 @@ index 1cbbd34..aa7fb03 100644
              parts.append(fixed)
          else:
              parts.append(piece)
+-        pos += len(piece)
 +        offset += len(piece)
          if i < len(seps):
              parts.append(seps[i])
+-            pos += len(seps[i])
 +            offset += len(seps[i])
      report = {"commas_removed": total_removed, "sentences_touched": touched}
      return "".join(parts), report
  
-@@ -105,15 +137,15 @@ def main(argv: list[str] | None = None) -> int:
+@@ -113,15 +137,15 @@ def main(argv: list[str] | None = None) -> int:
      )
      args = ap.parse_args(argv)
  
@@ -614,10 +624,10 @@ index 1cbbd34..aa7fb03 100644
      else:
          sys.stdout.write(fixed)
 diff --git a/vendor/humanize-engine/skills/humanize-korean/references/metrics_v2.py b/vendor/humanize-engine/skills/humanize-korean/references/metrics_v2.py
-index 1a96795..c88f961 100644
+index be41a1d..2473361 100644
 --- a/vendor/humanize-engine/skills/humanize-korean/references/metrics_v2.py
 +++ b/vendor/humanize-engine/skills/humanize-korean/references/metrics_v2.py
-@@ -726,8 +726,57 @@ def change_rate(before: str, after: str, ignore_markup: bool = False) -> float:
+@@ -781,8 +781,57 @@ def change_rate(before: str, after: str, ignore_markup: bool = False) -> float:
          after = _strip_markup(after)
      if not before and not after:
          return 0.0

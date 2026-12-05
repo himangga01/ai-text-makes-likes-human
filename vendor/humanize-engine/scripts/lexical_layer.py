@@ -144,6 +144,7 @@ def render_hint_block(hits: list[dict], max_items: int = MAX_HINTS) -> str:
         "아래는 원문에서 발견된, 한국어 독자가 어색하게 느끼는 표현이다(독자 평가 기반). "
         "항목마다 문맥을 보고 판단한다 — 일괄 치환하지 않는다. '둘 때'에 해당하면 그대로 둔다. "
         "바꿀 때는 '방식'을 따르되 문장의 사실·주장 강도·서법은 그대로 두고, 이 목록의 다른 표현으로 바꾸지 않는다. "
+        "대구('A가 아니라 B')·'결국'·'~다는 뜻이다' 같은 다른 AI 티도 새로 만들지 않는다. "
         "[우선]은 쓰였으면 바꾸는 쪽을 먼저 검토하고, [조건부]는 반복되거나 장르에 맞지 않을 때만 바꾼다.",
     ]
     for h in hits[:max_items]:
@@ -222,14 +223,8 @@ def restore(before: str, after: str, lexicon: dict | None = None) -> tuple[str, 
             skipped.append({**rec, "reason": "결과에서 유일하게 특정되지 않음"})
             continue
         # 분할 — 원문 한 문장이 둘로 쪼개지면 짝 없는 출력 문장이 이웃에 끼어든다. 되돌리면
-        # 쪼개진 나머지 조각이 남아 명제가 중복된다. restore_modality의 split_gap과 같은 판정
-        # (삽입 이웃이 원문 문장의 내용어 2개 이상을 나눠 가졌을 때만).
-        b_tokens = rm._tokens(b)
-        split_gap = any(
-            not pairs[j][0].strip() and pairs[j][1].strip()
-            and len([t for t in rm._tokens(pairs[j][1]) & b_tokens if len(t) > 1]) >= 2
-            for j in (idx - 1, idx + 1) if 0 <= j < len(pairs))
-        if split_gap:
+        # 쪼개진 나머지 조각이 남아 명제가 중복된다. 판정은 restore_modality와 단일 출처.
+        if rm.has_split_neighbor(pairs, idx):
             skipped.append({**rec, "reason": "문장 분할 의심 — 되돌리면 명제가 중복된다"})
             continue
         neighbor_gap = (idx > 0 and not pairs[idx - 1][1].strip()) or (

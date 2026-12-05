@@ -36,7 +36,7 @@ describe("vendored humanize engine", () => {
     const version = await readFile(path.join(root, "ENGINE_VERSION"), "utf8");
 
     expect(version).toBe(
-      "version=2.4.8\ncommit=e9793d75a584169108906ee5f7332b27898efef4\n"
+      "version=2.4.8\ncommit=382d899021b4fa0d46b84d184292519a2969eeec\n"
     );
   });
 });

@@ -2,7 +2,7 @@
 
 Source: https://github.com/himangga01/im-not-ai_fork
 Version: 2.4.8
-Commit: e9793d75a584169108906ee5f7332b27898efef4
+Commit: 382d899021b4fa0d46b84d184292519a2969eeec
 
 The runtime is copied so the portal has no sibling-repository dependency.
 
