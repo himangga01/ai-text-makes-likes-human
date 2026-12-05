@@ -7,7 +7,7 @@ import { exited, FakeCommandRunner } from "../helpers/fake-command-runner.js";
 
 const config = loadConfig({}, process.cwd());
 const engineVersion =
-  "version=2.4.8\ncommit=e9793d75a584169108906ee5f7332b27898efef4\n";
+  "version=2.4.8\ncommit=382d899021b4fa0d46b84d184292519a2969eeec\n";
 const sejongVersion = "id=super-sejong\nversion=2.0.0\nschema=1\n";
 // The engine switch is read from the environment, so every call names it instead of inheriting the shell's.
 const legacyEnv: NodeJS.ProcessEnv = {};

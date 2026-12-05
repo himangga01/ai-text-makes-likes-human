@@ -3,7 +3,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$expectedCommit = 'e9793d75a584169108906ee5f7332b27898efef4'
+$expectedCommit = '382d899021b4fa0d46b84d184292519a2969eeec'
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $patchPath = Join-Path $PSScriptRoot 'patches\humanize-engine-portal.patch'
 $destination = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\vendor\humanize-engine'))

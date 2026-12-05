@@ -16,6 +16,11 @@ footnote and manifest code.
 Label 2.4.8 (commit e9793d75a584169108906ee5f7332b27898efef4, vendored 2026-11-25) changed only rule documents
 (`ai-tell-taxonomy.md`, `quick-rules.md`, `rewriting-playbook.md`); the ported pieces are unaffected.
 
+Commit 382d899021b4fa0d46b84d184292519a2969eeec (label still 2.4.8, vendored 2026-12-05) changed `checks.py` footnote
+handling (superscript and bracket markers decide which `N)` lines are definitions; the k-th marker of a number is
+anchored against the k-th in the output) and moved the comma stripper's quote spans to the whole text. The v2 ports
+in `floor.py` and `commas.py` were not re-synced to these changes.
+
 ## Ported pieces
 
 | v2 file | What was ported | Vendor source |

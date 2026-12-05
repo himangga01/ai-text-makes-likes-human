@@ -170,7 +170,7 @@ Get-ChildItem .\runtime\jobs -Force
 
 ## 엔진 업데이트
 
-`$update-humanize-engine`을 실행하면 원본 `epoko77-ai/im-not-ai`를 사용자 포크 `himangga01/im-not-ai_fork`에 먼저 동기화·push하고 서비스 및 배포물을 갱신합니다. 현재 고정 커밋은 `e9793d75a584169108906ee5f7332b27898efef4`(라벨 2.4.8)입니다. 직접 동기화 스크립트를 실행할 때는 깨끗한 포크 체크아웃을 `-Source`로 지정해야 합니다.
+`$update-humanize-engine`을 실행하면 원본 `epoko77-ai/im-not-ai`를 사용자 포크 `himangga01/im-not-ai_fork`에 먼저 동기화·push하고 서비스 및 배포물을 갱신합니다. 현재 고정 커밋은 `382d899021b4fa0d46b84d184292519a2969eeec`(라벨 2.4.8)입니다. 직접 동기화 스크립트를 실행할 때는 깨끗한 포크 체크아웃을 `-Source`로 지정해야 합니다.
 
 Humanize 엔진은 `vendor/humanize-engine`에 고정되어 있어 형제 저장소를 런타임에 참조하지 않습니다. upstream `im-not-ai`는 2.3.2에서 오래 version 문자열을 유지하다가 2.4.x부터 올렸습니다. 문자열만으로 선후를 판단하지 말고 `ENGINE_VERSION`의 commit을 기준으로 합니다. 서버 preflight는 라벨이 정확히 일치할 때만 ready이므로(`src/process/preflight.ts`) vendor 라벨이 바뀌면 같은 변경에서 preflight를 맞추고, 운영에는 vendor와 `npm run build` 결과를 함께 반영합니다. 승인된 upstream commit으로 갱신할 때:
 
