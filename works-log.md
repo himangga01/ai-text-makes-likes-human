@@ -1,5 +1,69 @@
 # Works Log
 
+## 2026-12-02 — Server check, log review and restart
+
+**Request:** "서버상태 확인, 로그 확인, 특이사항 없는지 확인, 서버 재시작".
+
+**Before the restart:**
+- PID 92503 (0.5.5, engine 2.4.8) had been up since the 2026-11-25 18:52 deploy, 7 days.
+- Controller status: healthy, 0 active, 0 queued, 0 consecutive failures.
+- Listener `127.0.0.1:7882` only; cloudflared running.
+- Codex 0.170.0 and Claude Code 2.1.331 ready, unchanged since the deploy. Node v24.22.3.
+- Disk: 96 GiB free.
+
+**Logs** (`runtime/hermes-service.log`, 374 lines, no timestamps):
+- **Nothing new.** The file had not been written since the 11-25 restart: no web-portal transforms and no public logins in those 7 days. The blog pipeline uses the skill Gateway, which does not log here.
+- **Errors are old.** All 12 `transform_failed` lines (7 of them `ENGINE_OUTPUT_INVALID`) sit at lines 49–245, before the last six startup banners (lines 351–373), so none is recent.
+- **One login after 0.5.3.** A single `public_login ok` follows the 0.5.3 deploy, as expected after the session list change.
+- **Old banners.** The "와이파이: http://192.168…" banner lines come from runs before 0.5.3.
+
+**Other checks:**
+- `runtime/jobs` holds only the two empty Office storage folders.
+- The Hermes cron `portal-watchdog` runs hourly; its last run (2026-12-02 22:00) was ok.
+
+**Restart:**
+- `/api/status` idle. No code had changed since `06121f0` (only the work log), so there was no build.
+- `SUPER_SEJONG_V2_SHADOW=1 ~/.hermes/node/bin/node dist/ops/hermes-service.js restart` → `restarted`, PID 49759.
+- Checks after the restart:
+  - listener `127.0.0.1:7882`;
+  - `SUPER_SEJONG_V2_SHADOW=1` and `HOST=127.0.0.1` set;
+  - health reports 2.4.8, both CLIs ready, documents available;
+  - the log was written at 22:06:05, so logging works;
+  - no `model_catalog_updated` event, so the model lists are unchanged;
+  - the tunnel gives 303 on `/`;
+  - the MCP guide is present on `/`.
+
+**Not done:** whether upstream im-not-ai has moved since 2.4.8 was not checked; the request did not include it.
+
+### 4-day checkup job
+
+**Request:** "서버상태 확인, 로그 확인, 특이사항 없는지 확인, 이슈 있으면 자동수정 및 서버 재시작 하는 워치독 등록 주기는 4일".
+
+**Where it lives.** A Hermes cron agent job beside the hourly script-only `portal-watchdog`. Claude Code's cloud schedules cannot reach this Mac.
+- Job `portal-checkup-4d` (id `ca1da40411ad`): `every 4d`, which is 5760 min; Hermes default model; skill `portal-service`; workdir the repo; delivers to telegram like the owner's other agent jobs; catch-up on.
+
+**Fact script** `~/.hermes/scripts/portal-checkup.py`. It is read-only except for its state file, and it masks the public host. It collects:
+- the controller status, `/api/status` and `/api/health`;
+- whether the MCP guide is on `/`;
+- the listener, and the server process's `SUPER_SEJONG_V2_SHADOW`/`HOST`;
+- the tunnel codes;
+- whether dist and the skill bridge are older than the last commit touching build inputs;
+- the engine pin;
+- log events since the last checkup (log position kept in `.portal-checkup.state.json`, because the log has no timestamps);
+- leftover jobs, the hourly watchdog state, CLI versions and disk.
+
+**Prompt rules:**
+- Restart only when idle (re-check every 5 minutes for up to 30), with the exact shadow-flag command, then verify. One retry, then stop and report.
+- Auto-fix is limited to start/restart.
+- Report only, no action: code, git and npm changes, builds, cloudflared (root LaunchDaemon `com.cloudflare.cloudflared`), CLI logins, files under runtime/, secrets.
+- The report is Korean, at most 10 lines, and contains no domain, password or text.
+
+**Test run** (`hermes cron run`, 22:11):
+- status ok; Telegram delivery had no error.
+- The report read "포털 정기 점검: 정상" and contained no public host.
+- The agent restarted PID 49759 → 61420. Afterwards the listener was `127.0.0.1:7882` only and the flag was present.
+- The next scheduled run is 2026-12-06 22:11.
+
 ## 2026-11-25 — Engine im-not-ai 2.4.8, MCP guide on the web page (0.5.5), deployed
 
 **Requests:**
