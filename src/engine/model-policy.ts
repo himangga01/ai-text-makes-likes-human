@@ -20,7 +20,7 @@ export const INVALID_MODEL_SETTINGS_MESSAGE = '선택한 CLI에서 지원하는 
 
 const codexEfforts = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
 const claudeEfforts = ['low', 'medium', 'high', 'xhigh', 'max'];
-// Codex 0.170.0 model/list and Claude Code 2.1.328 initialize (2026-11-19). Served until a live list arrives
+// Codex 0.174.0 model/list and Claude Code 2.1.337 initialize (2026-12-05). Served until a live list arrives
 // (runtime/model-catalog.ts). Claude Haiku 4.5 is left out: it has no effort levels and the portal always sends one.
 // These are selectable configurations, not a promise of account model access.
 export const FALLBACK_MODEL_OPTIONS: ModelOptions = {
@@ -32,8 +32,6 @@ export const FALLBACK_MODEL_OPTIONS: ModelOptions = {
     { id: 'gpt-6-astra', label: 'GPT-6 Astra', efforts: codexEfforts },
     { id: 'gpt-6-sol', label: 'GPT-6 Sol', efforts: codexEfforts },
     { id: 'gpt-6-luna', label: 'GPT-6 Luna', efforts: codexEfforts.slice(0, 5) },
-    { id: 'gpt-5.6-sol', label: 'GPT-5.6 Sol', efforts: codexEfforts },
-    { id: 'gpt-5.6-terra', label: 'GPT-5.6 Terra', efforts: codexEfforts },
     { id: 'gpt-5.6-luna', label: 'GPT-5.6 Luna', efforts: codexEfforts.slice(0, 5) }
   ],
   claude: [

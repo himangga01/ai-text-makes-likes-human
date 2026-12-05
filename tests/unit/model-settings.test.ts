@@ -53,7 +53,7 @@ afterEach(()=>resetModelCatalog());
 it('retains distinct, correctly labelled fallback model choices in CLI order',()=>{
   expect(getModelOptions()).toEqual(FALLBACK_MODEL_OPTIONS);
   expect(FALLBACK_MODEL_OPTIONS.codex.map(x=>x.id)).toEqual(['gpt-6.2-sol','gpt-6.2-astra','gpt-6.1-terra','gpt-6.1-sol','gpt-6-astra','gpt-6-sol','gpt-6-luna',
-    'gpt-5.6-sol','gpt-5.6-terra','gpt-5.6-luna']);
+    'gpt-5.6-luna']);
   expect(FALLBACK_MODEL_OPTIONS.claude.map(x=>[x.id,x.label])).toEqual([
     ['claude-opus-5-5','Claude Opus 5.5'],
     ['claude-fable-5-2','Claude Fable 5.2'],
