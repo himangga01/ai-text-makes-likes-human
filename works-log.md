@@ -1,5 +1,58 @@
 # Works Log
 
+## 2026-12-05 — Engine im-not-ai 382d899 (label 2.4.8), 0.5.7, deployed
+
+**Request:** "/Users/wisdom/wisdom_project/im-not-ai 최신코드 확인, 우리 서비스에 적용 및 머지진행 후 동작 테스트 후 서버재시작 후 커푸가지 진행".
+
+**Source.**
+- The local checkout `~/wisdom_project/im-not-ai` was a clean clone of upstream at `382d899` (equal to upstream HEAD). It was read only.
+- Our pin `e9793d7` is an ancestor, 59 commits behind: the 2026-12-05 PR batch. The label is still 2.4.8.
+- The fork had 0 commits of its own and was 59 behind. It was fast-forwarded and pushed (`e9793d7..382d899`, `ls-remote` confirmed). The old scratch fork clone had been cleaned, so the fork was cloned again.
+
+**What changed upstream in the 15 synced files:**
+- `checks.py` footnotes: superscript and bracket markers decide which `N)` lines are definitions, and the k-th marker of a number is anchored against the k-th in the output.
+- Attribution after curly quotes and 「」『』.
+- `restore_modality.is_split_piece`/`has_split_neighbor`, now also used by `lexical_layer.restore`.
+- 하였 connective splits subtracted from the allowance.
+- `reassemble_chunks` strips per-chunk HUMANIZE-SUMMARY blocks.
+- C-13 added (diagnosis patterns 85 → 86).
+- Lexicon and quick-rules edits; metrics_v2 relative-clause performance.
+
+**Patch rebase.**
+- A first `--3way` attempt failed because the staging repo lacked the base blobs; the fix was to commit the old pristine tree first, then the new one.
+- Three files conflicted:
+  - **`checks.py`:** kept the portal's `extract_defs(text, markers)` (definition block at the end or before a heading, document-wide markers for chunks), with markers from upstream's `_referenced_numbers` of the chunk and of the document.
+  - **`restore_modality.py`:** kept both upstream's split helpers and the portal's alignment band constants.
+  - **`strip_injected_commas.py`:** upstream's whole-text quote spans are the same fix the portal patch carried. The portal side was taken; it adds the inch-mark lookbehind and the -go noun-list exception. The merged file equals the previous vendor file.
+- The regenerated patch has 8 files and reproduces the vendor tree from pristine `382d899` (`diff -r` clean). Both rule indexes pass `--check`.
+- Pins updated: ENGINE_VERSION, UPSTREAM.md, sync-engine.ps1, and the two test fixtures. Preflight is unchanged because the label is the same.
+- The v2 THIRD_PARTY note says the ports in `floor.py`/`commas.py` were not re-synced to the upstream footnote and quote-span changes.
+
+**Verification** on branch `feat/engine-382d899`, commit `78def61`, 0.5.7:
+- typecheck clean;
+- vitest 939 passed, 10 skipped;
+- test:skills 768 OK, 5 skipped;
+- test:documents 106 OK;
+- e2e 65 passed, 9 skipped (port 7930).
+- **Live check on side port 7931** (Codex gpt-6.2-sol/high, direct text, normal, the 134-char 렌즈 sample):
+  - 1 call, 17.5 s, 0 retries, 0 fidelity failures, lexical block sent, gates OK;
+  - output "세 가지 관점에서 … 마침내 성공했다 … 다음 계획에 변화를 준다";
+  - side server stopped, no job folders left.
+
+**Deployment.**
+- `/api/status` idle. The branch does not touch the personal-line files, so nothing was stashed.
+- Merged into main as `dbf8389`.
+- `npm run build`, `node scripts/build-skill-bridge.mjs`, then `SUPER_SEJONG_V2_SHADOW=1 … restart`, which gave PID 15991.
+- **Checks after the restart:**
+  - listener `127.0.0.1:7882` only;
+  - the shadow flag and `HOST=127.0.0.1` set;
+  - health reports 2.4.8, Codex 0.174.0 and Claude 2.1.337 ready, documents available;
+  - the external `/` gives 303;
+  - the MCP guide is present on `/`;
+  - MCP `humanize_status` returned ready with PID 15991;
+  - a skill Gateway `prepare` (no model) put `<lexical_check>` into its instructions, and the test job was cleaned.
+- The Codex model list no longer has gpt-5.6-sol/terra after the CLI's own update to 0.174.0; the default gpt-6.2-sol is unaffected.
+
 ## 2026-12-05 — cross-spawn critical advisory: portal dev dependencies fixed (0.5.6)
 
 **Report from the owner:** a scan found a Critical cross-spawn advisory in the lockfiles of Hermes, this portal and the stamp app's MCP.
