@@ -1,6 +1,6 @@
 {
   "name": "ai-text-makes-likes-human",
-  "version": "0.5.5",
+  "version": "0.5.6",
   "description": "한국어 윤문 · Claude/Codex CLI 스킬과 portable Windows 앱",
   "main": "index.js",
   "scripts": {
@@ -55,7 +55,7 @@
   },
   "overrides": {
     "app-builder-lib": {
-      "minimatch@>=7.0.0 <11.0.1": "^11.0.1"
+      "minimatch@>=7.0.0 <11.0.1": "^11.0.10"
     }
   },
   "private": true,
