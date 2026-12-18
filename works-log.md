@@ -1,5 +1,67 @@
 # Works Log
 
+## 2026-12-18 — Handoff before a Mac reboot
+
+**Request:** "커푸하고, 재부팅 할꺼야 핸드오프 작성 및 필요한 작업 진행해".
+
+**State at 15:47:**
+- PID 19280, started 12-16 16:51 by `portal-checkup-2d`: healthy, 0 jobs.
+- Listener `127.0.0.1:7882`; shadow flag on; engine 2.4.8 (`382d899`).
+- Codex 0.175.0, Claude Code 2.1.352.
+- Tunnel `/` gives 303. Disk 76 GiB free.
+- The checkup reports of 12-12, 12-14 and 12-16 were all ok. The 12-12 "실패 1건" was my 12-10 Codex usage-limit probe.
+
+**Model lists since 12-16** (picked up live, logged as `model_catalog_updated`):
+- Codex added **gpt-6.3-astra** (9 models). Not live-called; the default is still gpt-6.2-sol.
+- Claude CLI dropped `claude-sonnet-4-6` (11 models).
+- `FALLBACK_MODEL_OPTIONS` is out of date again, so the start-up event will repeat until it is aligned.
+
+**Reboot finding:**
+- `hermes-service.js watch` restarts only after `failureThreshold` 3 consecutive failures, and the watchdog runs hourly. Left alone after a reboot, the portal could therefore stay down for up to about 3 hours.
+- `portal-checkup-2d` is due 2026-12-18 16:51 with catch-up on, so a missed run starts it on return, but that depends on timing.
+- The handoff therefore puts the `start` command (with `SUPER_SEJONG_V2_SHADOW=1`) first.
+- Nothing was stopped: `stop` sets desired=stopped and the watchdog would then never revive it. No jobs were running.
+
+**Written:**
+- `docs/HANDOFF-2026-12-18.md` (Korean): post-reboot steps and checks, current state, the operating structure (controller, Hermes crons, deploy order including the skill-bridge build, skill/MCP), open items, working rules.
+- A README pointer to it.
+- No secrets or host names.
+
+## 2026-12-10 — Server and service check; Codex usage limit; checkup every 2 days
+
+**Request:** "서버 상태 확인, 서비스 동작 확인, 서버 로그 이상유무 확인, 2일마다 서버전체상태, 로그확인, 서버재시작 및 이슈 존재시, 수정 및 서버 재시작 진행".
+
+**Status at 16:46:**
+- PID 27983. It was restarted on 2026-12-06 22:12 by `portal-checkup-4d`, whose report read "정상".
+- Healthy; listener `127.0.0.1:7882` only; shadow flag set; engine 2.4.8 (`382d899`); documents available.
+- The CLIs auto-updated to Codex 0.175.0 and Claude Code 2.1.341. The live model lists were re-read for the new versions and are unchanged: 8 Codex, 12 Claude.
+- Tunnel `/` gives 303 and `/api/status` gives 401. Disk 79 GiB free.
+
+**Log:** nothing was written between the 12-06 restart and this check (no transforms, failures or logins). The hourly watchdog was ok at 16:00.
+
+**Service checks** (on production localhost):
+- **Codex (failed).** A direct-text transform failed with `ENGINE_FAILED` (`Codex CLI failed (exit 1)`, 4.9 s).
+  - Reproduced with the server's exact isolation flags in a temp folder: the ChatGPT account hit its usage limit ("try again at 5:20 PM").
+  - Not a code problem. Codex 0.175.0 accepts every isolation flag; it prints only the expected warning about the disabled code-mode host.
+  - Health still reports Codex "ready", because it checks the login, not the quota.
+- **Claude (ok):** claude-opus-5-5/xhigh, 1 call, 9.8 s, 0 retries, gates OK, lexical block sent (렌즈 → 관점).
+- **MCP `humanize_status`:** ready (PID 27983).
+- **Skill Gateway `prepare`:** `<lexical_check>` present; the test job was cleaned.
+
+**Checkup every 2 days.** The existing job (id `ca1da40411ad`) was edited rather than a second one added:
+- schedule `every 2d` (2880 m), renamed `portal-checkup-2d`;
+- prompt "2일마다", plus one rule: a Codex/Claude usage limit is reported, not "fixed";
+- the restart rules and the limited auto-fix (start/restart only) are unchanged;
+- next run 2026-12-12 16:48.
+- The fact script docstring, the memory and this log were updated. The repo itself did not change (the work log is uncommitted).
+
+**Re-check (same request again, 17:00):**
+- Unchanged: PID 27983 healthy, tunnel 303.
+- Only `portal-watchdog` and `portal-checkup-2d` exist; no duplicate job was made.
+- A Codex probe still hit the usage limit, so there was no restart (a restart cannot fix a quota).
+- At 17:21, after the reset, a background probe answered OK in 6.5 s.
+- A production Codex transform then passed: gpt-6.2-sol/high, 1 call, 18.6 s, 0 retries, gates OK, lexical block sent.
+
 ## 2026-12-05 — Fallback model list matches the current CLIs; deployed
 
 **Requests:** "정리해" (my offer was to align the fallback list), then "커푸하고 서버재시작해" and "빌드도해".

@@ -500,7 +500,7 @@ $env:CODEX_CHUNK_CONCURRENCY='2'
 npm.cmd start
 ```
 
-운영 점검과 복구 절차는 [docs/operations.md](docs/operations.md)를 참고하세요. 2026-10-04 시점의 개발 인수인계 기록은 [Codex 인수인계 문서](docs/HANDOFF-2026-10-04.md)에 있습니다.
+운영 점검과 복구 절차는 [docs/operations.md](docs/operations.md)를 참고하세요. 2026-10-04 시점의 개발 인수인계 기록은 [Codex 인수인계 문서](docs/HANDOFF-2026-10-04.md)에 있습니다. 최신 운영 인수인계(재부팅 직후 할 일 포함)는 [2026-12-18 인수인계](docs/HANDOFF-2026-12-18.md)에 있습니다.
 
 ## 릴리스 기록
 
