@@ -73,8 +73,8 @@ class WriterCommasKept(unittest.TestCase):
         after = per_sentence(before, lambda s: "정말 " + s if s.strip() else s)
         self.assertEqual(strip_injected_report(before, after)[0], after)
         self.assertEqual(strip_injected(before, after), (after, 0))
-        if VENDOR is not None:      # the legacy stripper deletes every one of them: the bug being fixed
-            self.assertEqual(VENDOR.strip_injected(before, after)[1]["commas_removed"], 5)
+        if VENDOR is not None:      # the vendor keeps them too since 2b38e63 (it deleted all five before)
+            self.assertEqual(VENDOR.strip_injected(before, after)[1]["commas_removed"], 0)
 
     def test_the_probe_on_every_seed_sentence_with_a_connective_comma(self):
         probes = removed = 0

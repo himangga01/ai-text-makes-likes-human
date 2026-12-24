@@ -1,5 +1,5 @@
 diff --git a/vendor/humanize-engine/scripts/checks.py b/vendor/humanize-engine/scripts/checks.py
-index 22459f6..b8abbfe 100644
+index 79458c8aea892b068c8b998e117b7ed4a81a05c9..db4782f9618073ae94253916e948c68a0353f14f 100644
 --- a/vendor/humanize-engine/scripts/checks.py
 +++ b/vendor/humanize-engine/scripts/checks.py
 @@ -170,12 +170,46 @@ _HEADING_PREFIX = re.compile(
@@ -59,21 +59,21 @@ index 22459f6..b8abbfe 100644
          if _PROSE_ENDING.search(s):  # short prose sentence, not a heading
              continue
          core = _HEADING_PREFIX.sub("", s).strip()
-@@ -216,7 +252,12 @@ def check_headings(original: str, output: str) -> list[Failure]:
- # ("...증가했다.1)"). A space-preceded or line-leading "N) " is a footnote
- # DEFINITION label, not an inline marker. '(3)' style headings are excluded
+@@ -244,7 +280,12 @@ def check_headings(original: str, output: str) -> list[Failure]:
  # by the '(' lookbehind; '(2024)' style years by the digit lookbehind.
--_INLINE_MARKER = re.compile(r"(?<=\S)(?<![(\d])(\d{1,3})\)")
+ # Decimals like '(겹침 0.2)' are excluded by the digit+'.' lookbehind, which
+ # still keeps a marker after a sentence-final period ("...증가했다.1)").
+-_INLINE_MARKER = re.compile(r"(?<=\S)(?<![(\d])(?<!\d\.)(\d{1,3})\)")
 +# A hyphen or Latin letter before the digits is a version or model name ("GPT-4)"),
 +# not a footnote marker.
-+_INLINE_MARKER = re.compile(r"(?<=\S)(?<![(\dA-Za-z\-])(\d{1,3})\)")
++_INLINE_MARKER = re.compile(r"(?<=\S)(?<![(\dA-Za-z\-])(?<!\d\.)(\d{1,3})\)")
 +# A heading line after the definition block still leaves the block "trailing"
 +# (definitions, then "## 부록").
 +_BLOCK_HEADING = re.compile(r"^\s*(?:#{1,6}\s|[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩⅪⅫ]+\.\s|제\d+[장절])")
  _DEF_LABEL = re.compile(r"(?:^|(?<=\s))(\d{1,3})\)\s")
  _NUM_TOKEN = re.compile(r"\d+(?:[.,]\d+)*")
  
-@@ -235,15 +276,39 @@ def extract_inline_markers(text: str) -> list[tuple[str, int]]:
+@@ -263,15 +304,39 @@ def extract_inline_markers(text: str) -> list[tuple[str, int]]:
      return markers
  
  
@@ -116,7 +116,7 @@ index 22459f6..b8abbfe 100644
              continue
          labels = [(m.start(), m.group(1)) for m in _DEF_LABEL.finditer(line)]
          for i, (pos, num) in enumerate(labels):
-@@ -280,15 +345,19 @@ def _nearest_num_before(text: str, pos: int) -> str | None:
+@@ -308,15 +373,19 @@ def _nearest_num_before(text: str, pos: int) -> str | None:
      return nums[-1] if nums else None
  
  
@@ -140,7 +140,7 @@ index 22459f6..b8abbfe 100644
      if not in_markers and not in_defs:
          return fails  # original has no footnotes; nothing to protect
  
-@@ -338,7 +407,7 @@ def check_footnotes(original: str, output: str) -> list[Failure]:
+@@ -366,7 +435,7 @@ def check_footnotes(original: str, output: str) -> list[Failure]:
                  f"(인접 수치 앵커 '{anchor}' → '{out_anchor}'): 인용 출처 변조 위험",
              ))
  
@@ -149,7 +149,7 @@ index 22459f6..b8abbfe 100644
      for num, content in in_defs.items():
          if num not in out_defs:
              fails.append(Failure(
-@@ -426,14 +495,26 @@ def check_numbers(original: str, output: str) -> list[Failure]:
+@@ -454,14 +523,26 @@ def check_numbers(original: str, output: str) -> list[Failure]:
  MIN_QUOTE_LEN = 8
  
  
@@ -183,7 +183,7 @@ index 22459f6..b8abbfe 100644
  
  
 diff --git a/vendor/humanize-engine/scripts/lexical_layer.py b/vendor/humanize-engine/scripts/lexical_layer.py
-index 2ff74f9..360ede2 100644
+index a8bc423c340336a1ab88fa7877b43aaad224e04d..3b2ddbe44480275a99fadc2a8d9e6bff418e8503 100644
 --- a/vendor/humanize-engine/scripts/lexical_layer.py
 +++ b/vendor/humanize-engine/scripts/lexical_layer.py
 @@ -195,6 +195,7 @@ def restore(before: str, after: str, lexicon: dict | None = None) -> tuple[str,
@@ -236,7 +236,7 @@ index 2ff74f9..360ede2 100644
          else:
              sys.stdout.write(fixed)
 diff --git a/vendor/humanize-engine/scripts/prepare_monolith_input.py b/vendor/humanize-engine/scripts/prepare_monolith_input.py
-index a368147..f762289 100644
+index 1e7a2c0ba193ea401f37aee26f519383dd4c9d17..cdebc6f6445c95c82fcfec82fa10f37666806663 100644
 --- a/vendor/humanize-engine/scripts/prepare_monolith_input.py
 +++ b/vendor/humanize-engine/scripts/prepare_monolith_input.py
 @@ -161,7 +161,7 @@ def _load_input(input_path: Path, run_dir: Path, enabled: bool) -> str:
@@ -248,7 +248,7 @@ index a368147..f762289 100644
          (run_dir / "00_sanitize.json").write_text(
              json.dumps(report.to_dict(), ensure_ascii=False, indent=2),
              encoding="utf-8",
-@@ -774,6 +774,34 @@ def compute_chunk_spans(
+@@ -811,6 +811,34 @@ def compute_chunk_spans(
      return spans, warnings
  
  
@@ -283,7 +283,7 @@ index a368147..f762289 100644
  def _render_chunk_header(index: int, total: int, starts_with_heading: bool) -> str:
      lines = [
          f"[청크 컨텍스트] 이 텍스트는 한 문서를 나눈 청크 {index}/{total}이다.",
-@@ -800,8 +828,6 @@ def run_chunk_mode(args: argparse.Namespace, diagnosis: str | None) -> int:
+@@ -837,8 +865,6 @@ def run_chunk_mode(args: argparse.Namespace, diagnosis: str | None) -> int:
      if not text.strip():
          raise SystemExit("01_input.txt is empty; nothing to chunk")
  
@@ -292,7 +292,7 @@ index a368147..f762289 100644
      # 전문(全文) 기준 route_hint — 청킹 경로가 애초에 적절했는지 manifest 에
      # 남긴다. 판정 실패는 청킹을 막지 않는다 (graceful degrade).
      route: dict | None = None
-@@ -810,10 +836,18 @@ def run_chunk_mode(args: argparse.Namespace, diagnosis: str | None) -> int:
+@@ -847,10 +873,18 @@ def run_chunk_mode(args: argparse.Namespace, diagnosis: str | None) -> int:
              full_metrics = _metrics_mod.compute_all(
                  text, genre=args.genre, baseline_path=args.baseline
              )
@@ -312,7 +312,7 @@ index a368147..f762289 100644
          warnings.append(
              f"입력 {len(text):,}자 ≤ 청킹 권장 최소 {CHUNK_RECOMMEND_MIN_CHARS:,}자 "
              f"— 단일 콜 실증 범위라 --chunk 비권장 (권고, route_hint 참조)"
-@@ -902,6 +936,7 @@ def run_chunk_mode(args: argparse.Namespace, diagnosis: str | None) -> int:
+@@ -940,6 +974,7 @@ def run_chunk_mode(args: argparse.Namespace, diagnosis: str | None) -> int:
          "max_chunk_chars": MAX_CHUNK_CHARS,
          "route_hint": route["route_hint"] if route else None,
          "route_reason": route["route_reason"] if route else None,
@@ -320,7 +320,7 @@ index a368147..f762289 100644
          "chunk_count": total,
          "body_chunk_count": sum(1 for e in entries if not e["passthrough"]),
          "passthrough_chunk_count": sum(1 for e in entries if e["passthrough"]),
-@@ -965,6 +1000,11 @@ def main(argv: list[str] | None = None) -> int:
+@@ -1003,6 +1038,11 @@ def main(argv: list[str] | None = None) -> int:
          help="장문 청킹 모드: 01_input.txt 를 손실 없이 분할해 청크별 "
          "input_with_metrics 파일과 chunk_manifest.json 을 만든다.",
      )
@@ -333,7 +333,7 @@ index a368147..f762289 100644
          "--no-sanitize",
          action="store_true",
 diff --git a/vendor/humanize-engine/scripts/reassemble_chunks.py b/vendor/humanize-engine/scripts/reassemble_chunks.py
-index ff8d917..791869c 100644
+index ff8d917adf41cff640e95ac2144b511615d655d8..791869c0811bf2544e4beb6d71cf2d516adbcd7a 100644
 --- a/vendor/humanize-engine/scripts/reassemble_chunks.py
 +++ b/vendor/humanize-engine/scripts/reassemble_chunks.py
 @@ -144,7 +144,7 @@ def main(argv: list[str] | None = None) -> int:
@@ -346,7 +346,7 @@ index ff8d917..791869c 100644
      report = {
          "source_chars": len(text),
 diff --git a/vendor/humanize-engine/scripts/restore_modality.py b/vendor/humanize-engine/scripts/restore_modality.py
-index 8cc404b..433f726 100644
+index 8cc404b62bcbeea2fdda701776d2f9cfd828aafe..433f72680ce7a72fb242fc6b91b53933e5d2bca5 100644
 --- a/vendor/humanize-engine/scripts/restore_modality.py
 +++ b/vendor/humanize-engine/scripts/restore_modality.py
 @@ -133,31 +133,68 @@ def has_split_neighbor(pairs: list[tuple[str, str]], idx: int) -> bool:
@@ -489,7 +489,7 @@ index 8cc404b..433f726 100644
      else:
          sys.stdout.write(result)
 diff --git a/vendor/humanize-engine/scripts/sanitize_text.py b/vendor/humanize-engine/scripts/sanitize_text.py
-index a370936..e19025a 100644
+index a3709363a27160f5712595389689f476b9ab474b..e19025a30245e1aa6c561fb1f5363a0f1e66f0df 100644
 --- a/vendor/humanize-engine/scripts/sanitize_text.py
 +++ b/vendor/humanize-engine/scripts/sanitize_text.py
 @@ -208,10 +208,11 @@ def sanitize(
@@ -507,10 +507,10 @@ index a370936..e19025a 100644
      # 3) 특수 공백 → 보통 공백
      if normalize_spaces:
 diff --git a/vendor/humanize-engine/scripts/strip_injected_commas.py b/vendor/humanize-engine/scripts/strip_injected_commas.py
-index 16b3876..aa7fb03 100644
+index 0b28dd21ff6fe98076cb68977d2ce2e2b070c2da..f00dcbab031b042c1f5db4ea154ee40185fa83ca 100644
 --- a/vendor/humanize-engine/scripts/strip_injected_commas.py
 +++ b/vendor/humanize-engine/scripts/strip_injected_commas.py
-@@ -31,13 +31,21 @@ import sys
+@@ -46,13 +46,21 @@ import checks as _checks  # noqa: E402  (요약 블록 경계는 checks.split_su
  _CONN_COMMA_RE = re.compile(r"(고|며|지만|면서|는데|아서|어서|여서|해서|져서),(\s)")
  
  # 따옴표 스팬 — 이 안의 쉼표는 발화 원문이므로 불가침.
@@ -533,14 +533,13 @@ index 16b3876..aa7fb03 100644
 +# (사고·신고·입고·참고·보고는 '사다·신다·입다·참다·보다'의 활용형과 겹쳐 뺀다).
 +_GO_NOUNS = ("재고", "창고", "광고", "최고", "경고", "원고", "잔고", "공고", "출고", "금고")
 +
+ # 쉼표 앞 어절(공백으로 끊은 덩어리). 원문 어절 예산과 대조하는 열쇠다.
+ _EOJEOL_START = re.compile(r"\S*$")
  
- def _sentences(text: str) -> list[str]:
-     return [s for s in _SENT_SPLIT.split(text) if s.strip()]
-@@ -47,10 +55,26 @@ def _norm(s: str) -> str:
+@@ -74,6 +82,19 @@ def _norm(s: str) -> str:
      return re.sub(r"\s+", " ", s.strip())
  
  
--def _strip_in_sentence(sent: str, offset: int, spans: list[tuple[int, int]]) -> tuple[str, int]:
 +def _in_noun_list(sent: str, m: re.Match) -> bool:
 +    if m.group(1) != "고":
 +        return False
@@ -554,57 +553,19 @@ index 16b3876..aa7fb03 100644
 +    return bool(preceding and not preceding.group(1).endswith("고"))
 +
 +
-+def _strip_in_sentence(sent: str, quote_spans: list[tuple[int, int]] | None = None,
-+                       offset: int = 0) -> tuple[str, int]:
-     """한 문장에서 따옴표 밖 연결어미 쉼표를 제거. (결과, 제거 수) 반환.
- 
--    spans는 본문 전체 기준 따옴표 구간, offset은 이 문장의 본문 내 시작 위치."""
-+    quote_spans는 전체 텍스트 기준 따옴표 범위이며 offset은 이 문장의 시작 위치다.
-+    """
-+    spans = quote_spans if quote_spans is not None else [m.span() for m in _QUOTE_RE.finditer(sent)]
- 
-     def in_quote(pos: int) -> bool:
-         return any(a <= offset + pos < b for a, b in spans)
-@@ -59,7 +83,7 @@ def _strip_in_sentence(sent: str, offset: int, spans: list[tuple[int, int]]) ->
+ def _strip_in_sentence(
+     sent: str, offset: int, spans: list[tuple[int, int]], budget: "Counter[str] | None" = None
+ ) -> tuple[str, int]:
+@@ -89,7 +110,7 @@ def _strip_in_sentence(
      out = []
      last = 0
      for m in _CONN_COMMA_RE.finditer(sent):
 -        if in_quote(m.start()):
 +        if in_quote(m.start()) or _in_noun_list(sent, m):
              continue
-         out.append(sent[last : m.start()])
-         out.append(m.group(1) + m.group(2))
-@@ -79,24 +103,24 @@ def strip_injected(before: str, after: str, all_sentences: bool = False) -> tupl
-     total_removed = 0
-     touched = 0
-     parts: list[str] = []
-+    quote_spans = [m.span() for m in _QUOTE_RE.finditer(after)]
-     # 문장 단위로 처리하되 원문 화이트스페이스를 보존하기 위해 split 지점을 기억한다.
-     pieces = _SENT_SPLIT.split(after)
-     seps = _SENT_SPLIT.findall(after)
--    spans = [m.span() for m in _QUOTE_RE.finditer(after)]
--    pos = 0
-+    offset = 0
-     for i, piece in enumerate(pieces):
-         if piece.strip() and _norm(piece) not in originals:
--            fixed, n = _strip_in_sentence(piece, pos, spans)
-+            fixed, n = _strip_in_sentence(piece, quote_spans, offset)
-             if n:
-                 total_removed += n
-                 touched += 1
-             parts.append(fixed)
-         else:
-             parts.append(piece)
--        pos += len(piece)
-+        offset += len(piece)
-         if i < len(seps):
-             parts.append(seps[i])
--            pos += len(seps[i])
-+            offset += len(seps[i])
-     report = {"commas_removed": total_removed, "sentences_touched": touched}
-     return "".join(parts), report
- 
-@@ -113,15 +137,15 @@ def main(argv: list[str] | None = None) -> int:
+         if budget is not None:
+             head = _EOJEOL_START.search(sent, 0, m.end(1))
+@@ -161,15 +182,15 @@ def main(argv: list[str] | None = None) -> int:
      )
      args = ap.parse_args(argv)
  
@@ -624,10 +585,10 @@ index 16b3876..aa7fb03 100644
      else:
          sys.stdout.write(fixed)
 diff --git a/vendor/humanize-engine/skills/humanize-korean/references/metrics_v2.py b/vendor/humanize-engine/skills/humanize-korean/references/metrics_v2.py
-index be41a1d..2473361 100644
+index 2eac60c20845ce246a7d49e57e07b4585acde859..870117e28b3f0b7341cb1bac88b269ec7cbf2380 100644
 --- a/vendor/humanize-engine/skills/humanize-korean/references/metrics_v2.py
 +++ b/vendor/humanize-engine/skills/humanize-korean/references/metrics_v2.py
-@@ -781,8 +781,57 @@ def change_rate(before: str, after: str, ignore_markup: bool = False) -> float:
+@@ -791,8 +791,57 @@ def change_rate(before: str, after: str, ignore_markup: bool = False) -> float:
          after = _strip_markup(after)
      if not before and not after:
          return 0.0

@@ -250,7 +250,7 @@ describe("PythonEngine", () => {
     expect(await engine.lexicalHints("C:/job/chunk-1-source.txt", signal)).toEqual({
       hints: block, replaceableNouns: ["렌즈", "무늬가"], failed: false
     });
-    expect(await engine.lexicalHints("C:/job/chunk-1-source.txt", signal)).toEqual({ hints: "", replaceableNouns: [], failed: false });
+    expect(await engine.lexicalHints("C:/job/chunk-1-source.txt", signal, true)).toEqual({ hints: "", replaceableNouns: [], failed: false });
     expect(runner.calls[0]!.args).toEqual([
       path.resolve(vendorRoot, "../../engine_runtime/lexical_check.py"),
       "--input", path.resolve("C:/job/chunk-1-source.txt"),
@@ -258,7 +258,7 @@ describe("PythonEngine", () => {
       "--genre", "essay"
     ]);
     expect(runner.calls[0]!.cwd).toBe(path.dirname(path.resolve("C:/job/chunk-1-source.txt")));
-    expect(runner.calls[1]!.args).toEqual(runner.calls[0]!.args);
+    expect(runner.calls[1]!.args).toEqual([...runner.calls[0]!.args, "--direct-text"]);
   });
 
   it("keeps the nouns only while the lexical check returns a block", async () => {

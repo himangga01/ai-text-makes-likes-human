@@ -34,7 +34,7 @@ import type { CheckReport } from './sejong/types.js';
 export interface PythonAdapter {
   prepare(runDir: string, signal: AbortSignal): Promise<ChunkManifest>;
   /** The vendor lexical layer's [어휘 점검] block for one chunk source. An adapter without it sends no block. */
-  lexicalHints?(sourcePath: string, signal: AbortSignal): Promise<LexicalHints>;
+  lexicalHints?(sourcePath: string, signal: AbortSignal, directText?: boolean): Promise<LexicalHints>;
   restore(
     beforePath: string,
     afterPath: string,
@@ -652,7 +652,7 @@ export class HumanizeEngine {
     let lexicalHintMs = 0;
     if (this.python.lexicalHints) {
       const hintsStartedAt = this.now();
-      lexical = await this.python.lexicalHints(chunkSourcePath, context.signal);
+      lexical = await this.python.lexicalHints(chunkSourcePath, context.signal, direct);
       lexicalHintMs = this.now() - hintsStartedAt;
     }
     const chunkContext: ChunkPromptContext | undefined = lexical.hints

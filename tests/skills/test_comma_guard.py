@@ -23,8 +23,8 @@ class WriterCommas(unittest.TestCase):
         before = '그는 밥을 먹고, 학교에 갔다. 날씨가 좋았지만, 바람이 불었다.\n'
         after = '그는 아침을 먹고, 학교에 갔다. 날씨가 맑았지만, 바람이 불었다.\n'
         self.assertEqual(strip(before, after), (after, {'commas_removed': 0, 'sentences_touched': 0}))
-        # The vendored stripper removed both; this is the regression being fixed.
-        self.assertEqual(VENDOR.strip_injected(before, after)[1]['commas_removed'], 2)
+        # The vendored stripper keeps "먹고," (same word, since 2b38e63) but still removes the comma of the edited word.
+        self.assertEqual(VENDOR.strip_injected(before, after)[1]['commas_removed'], 1)
 
     def test_an_injected_comma_is_removed_and_the_writers_comma_kept(self):
         output, report = strip('서류를 검토하고, 보완이 필요해서 연락합니다.\n',

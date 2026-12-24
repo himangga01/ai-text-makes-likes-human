@@ -21,6 +21,12 @@ handling (superscript and bracket markers decide which `N)` lines are definition
 anchored against the k-th in the output) and moved the comma stripper's quote spans to the whole text. The v2 ports
 in `floor.py` and `commas.py` were not re-synced to these changes.
 
+Label 2.5.4 (commit 2b38e63cbb48ac23d2909bce6d8206e214f90b20, vendored 2026-12-24) changed `checks.py` headings
+(emoji, decoration and a genre cliché tail are ignored when headings are compared) and inline footnote markers
+(a decimal such as "0.2)" is not one), and the comma stripper now keeps a writer's comma after an unchanged word.
+The v2 ports were not re-synced: `commas.py` already keeps the writer's commas, and `floor.py` keeps the stricter
+heading comparison.
+
 ## Ported pieces
 
 | v2 file | What was ported | Vendor source |

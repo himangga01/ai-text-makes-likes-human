@@ -60,26 +60,26 @@ def lexical(vendor: Path):
     return lexical_layer
 
 
-def lexical_report(source: str, vendor: Path = DEFAULT_VENDOR) -> dict:
+def lexical_report(source: str, vendor: Path = DEFAULT_VENDOR, direct_text: bool = False) -> dict:
     """The lexical check of one source chunk, as the server reads it from engine_runtime/lexical_check.py: the
     [어휘 점검] block and the nouns the direct-text concept guard may let the rewrite replace. The layer never blocks
     a rewrite, so a failure is no block and no exemption."""
     try:
-        report = lexical_check(source, vendor, "essay")
+        report = lexical_check(source, vendor, "essay", direct_text)
     except Exception:
         return {"block": "", "replaceableNouns": []}
     # As on the server, the exemption exists only alongside a block the rewrite was given.
     return report if report["block"] else {"block": "", "replaceableNouns": []}
 
 
-def lexical_hints(source: str, vendor: Path = DEFAULT_VENDOR) -> str:
+def lexical_hints(source: str, vendor: Path = DEFAULT_VENDOR, direct_text: bool = False) -> str:
     """The [어휘 점검] block for one source chunk, or '' when nothing matched or the layer failed."""
-    return lexical_report(source, vendor)["block"]
+    return lexical_report(source, vendor, direct_text)["block"]
 
 
 def lexical_nouns(source: str, vendor: Path = DEFAULT_VENDOR) -> list:
     """The lexicon nouns of one source chunk the direct-text concept guard lets the rewrite replace."""
-    return lexical_report(source, vendor)["replaceableNouns"]
+    return lexical_report(source, vendor, direct_text=True)["replaceableNouns"]
 
 
 def decision(exit_code: int, attempt: int) -> str:
@@ -90,6 +90,10 @@ def decision(exit_code: int, attempt: int) -> str:
     if attempt == 1:
         return "retry"
     return "rollback" if exit_code == 2 else "accept-with-warning"
+
+
+# The vendor's highest change-rate warning threshold (metrics_v2.SHORT_WARN, texts up to 150 characters).
+MAX_CHANGE_RATE_WARN = .55
 
 
 def warning_reasons(report: object, exit_code: int, stderr: str = "") -> dict:
@@ -169,9 +173,10 @@ def warning_reasons(report: object, exit_code: int, stderr: str = "") -> dict:
         rate = report["change_rate"]["rate"]
         if not ratio(rate):
             return unknown
-        # Use verdict as well as rounded rate; a rounded boundary must never
-        # promote a candidate. Thresholds and upstream gate remain unchanged.
-        if rate >= .3 or report["change_rate"]["verdict"] != "OK":
+        # The vendor verdict decides: it uses the unrounded rate and, since engine 2.5.3, a warning threshold
+        # that depends on the source length (30%, up to 55% for short texts; metrics_v2.change_rate_thresholds).
+        # "OK" at or above the highest threshold is inconsistent and never promotes a candidate.
+        if rate >= MAX_CHANGE_RATE_WARN or report["change_rate"]["verdict"] != "OK":
             reasons.append("P0_CHANGE_RATE")
         targets = report["s1_targets"]
         metrics = {"comma_inclusion_rate", "comma_usage_rate", "ending_comma_rate",
