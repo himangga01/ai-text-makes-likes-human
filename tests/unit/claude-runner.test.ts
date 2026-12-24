@@ -104,7 +104,7 @@ describe("ClaudeRunner", () => {
       "",
       "--no-session-persistence",
       "--model",
-      "claude-opus-5-5",
+      "claude-opus-5-6",
       "--effort",
       "xhigh",
       "--output-format",

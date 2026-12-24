@@ -12,7 +12,7 @@
 - 위 접수 수에는 일반 텍스트 업로드 예약·대기·실행 중 변환이 포함됨. Office 업로드·파싱은 별도의 최대 3개 문서 보관소를 사용하고, 변환할 때 같은 실행 큐를 사용함. 완료한 Office 결과도 만료·삭제 전까지 보관 자리를 점유함
 - 텍스트 자동 라우팅: 기본 활성화. 15,000자 이하의 `light`·`standard` 문서는 본문 1개 구간, `heavy`·15,000자 초과·안전하게 판정할 수 없는 문서는 청킹. 단일 구간도 검증 결과에 따라 선택한 CLI를 한 번 더 호출할 수 있음
 - 청크 동시 Codex 실행: 기본 1개. `CODEX_CHUNK_CONCURRENCY=2`를 명시한 실험에서만 최대 2개
-- 변환 모델 기본값: GPT는 `gpt-6.2-sol`, reasoning effort `high`; Claude는 `claude-opus-5-5`, effort `xhigh`. 연결 설정에서 바꿀 수 있으며 `/api/health`의 `modelDefaults`로 제공
+- 변환 모델 기본값: GPT는 `gpt-6.2-sol`, reasoning effort `high`; Claude는 `claude-opus-5-6`, effort `xhigh`. 연결 설정에서 바꿀 수 있으며 `/api/health`의 `modelDefaults`로 제공
 - 모델 목록: 서버 시작 때, 그리고 목록이 10분 넘게 지났거나 CLI 버전이 바뀌었을 때 각 CLI에서 다시 받음(프롬프트 없음, 사용량 없음). 받지 못하면 직전 목록을 계속 쓰고 1분 뒤 다시 시도함. 목록에 없는 모델 요청은 목록을 즉시 한 번 더 확인함(엔진별 30초에 1번). 출처·확인 시각은 `/api/health`의 `modelCatalog`, 바뀐 모델은 로그의 `model_catalog_updated`(추가·제거 ID), 실패는 `model_catalog_failed`(오류 코드만)
 - 기본 모델이 CLI 목록에서 빠지면 CLI가 정한 기본 모델로 바꿔 제공함. 추론 수준도 그 모델이 지원하는 값으로 맞춤
 - 모델 거부: CLI가 선택한 모델을 알지 못하거나 계정에 권한이 없으면 `MODEL_UNAVAILABLE`로 안내하고 재시도하지 않음
@@ -88,7 +88,7 @@ SUPER_SEJONG_ENGINE=v2 node dist/ops/hermes-service.js restart     # v2로 전�
 node dist/ops/hermes-service.js restart                            # 값 없이 재시작하면 기본값(기존 엔진, 기록 끔)
 ```
 
-Hermes cron의 `portal-watchdog`은 `hermes-service.js watch`를 매시간 실행하며, 서버가 연속으로 응답하지 않을 때만 다시 띄웁니다. 평소에는 재시작 명령에 넣은 값이 유지되지만, watchdog이 다시 띄운 뒤에는 위 값이 빠진 기본 상태가 됩니다. 계속 유지하려면 watchdog 스크립트의 실행 환경에도 같은 값을 넣으세요. 기록 모드의 숫자는 `transform_complete` 로그의 `diagnostics.v2ShadowCounts`에서 확인합니다(키는 코드명, 값은 정수, 본문 없음). `python3 scripts/sejong-shadow-report.py`(`--json`은 원자료)가 이 값을 모아 한국어 요약으로 보여 줍니다. 로그 줄에 시각이 없으므로 기록 모드를 켠 뒤의 작업이 모두 합쳐집니다.
+Hermes cron의 `portal-watchdog`은 `hermes-service.js watch`를 매시간 실행하며, 서버가 연속으로 응답하지 않을 때만 다시 띄웁니다. 평소에는 재시작 명령에 넣은 값이 유지되지만, watchdog이 다시 띄운 뒤에는 위 값이 빠진 기본 상태가 됩니다. 계속 유지하려면 watchdog 스크립트의 실행 환경에도 같은 값을 넣으세요. Hermes Gateway가 시작할 때 포털을 띄우는 훅(`~/.hermes/hooks/ai-text-portal-startup/handler.py`)도 마찬가지입니다. 기록 모드의 숫자는 `transform_complete` 로그의 `diagnostics.v2ShadowCounts`에서 확인합니다(키는 코드명, 값은 정수, 본문 없음). `python3 scripts/sejong-shadow-report.py`(`--json`은 원자료)가 이 값을 모아 한국어 요약으로 보여 줍니다. 로그 줄에 시각이 없으므로 기록 모드를 켠 뒤의 작업이 모두 합쳐집니다.
 
 | 모드 | 의미 보존 검사 | 조사 교정 | 문체 힌트 | Office 순서 비교 |
 | --- | --- | --- | --- | --- |
@@ -242,7 +242,7 @@ git status --short
 | 짧은 문서 3,872자 | 기존 p50 262.215초, 자동 라우팅 p50 106.083초, 비율 40.456481% | 요구값 `<= 40%` 실패 |
 | 긴 문서 17,344자 | 직렬 3회차 도중 사용자가 나머지 실행 취소 | 직렬·병렬 p50과 요구값 `<= 70%` 미평가 |
 
-짧은 문서 기준이 실패했고 긴 문서 승인이 완료되지 않았으므로 운영 기본 청크 동시성은 `1`입니다. `2`는 검증되지 않은 실험값으로만 남기며 임계값을 낮추거나 이 부분 측정을 통과로 간주하지 않습니다. 자동 라우팅은 계속 기본 활성화되어 15,000자 이하 `light`·`standard` 문서를 단일 호출로 처리하고, 그 밖의 문서는 청킹합니다. 위 측정은 당시 GPT의 `high` 설정 기록이며, 현재 기본값은 GPT `gpt-6.2-sol`·`high`, Claude `claude-opus-5-5`·`xhigh`입니다. 현재 설정의 성능은 별도 측정이 필요합니다.
+짧은 문서 기준이 실패했고 긴 문서 승인이 완료되지 않았으므로 운영 기본 청크 동시성은 `1`입니다. `2`는 검증되지 않은 실험값으로만 남기며 임계값을 낮추거나 이 부분 측정을 통과로 간주하지 않습니다. 자동 라우팅은 계속 기본 활성화되어 15,000자 이하 `light`·`standard` 문서를 단일 호출로 처리하고, 그 밖의 문서는 청킹합니다. 위 측정은 당시 GPT의 `high` 설정 기록이며, 현재 기본값은 GPT `gpt-6.2-sol`·`high`, Claude `claude-opus-5-6`·`xhigh`입니다. 현재 설정의 성능은 별도 측정이 필요합니다.
 
 ```powershell
 $env:CODEX_CHUNK_CONCURRENCY='1'

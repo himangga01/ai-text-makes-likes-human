@@ -1,7 +1,7 @@
 export const HUMANIZE_MODEL = "gpt-6.2-sol" as const;
 export const HUMANIZE_REASONING_EFFORT = "high" as const;
 
-export const CLAUDE_MODEL = "claude-opus-5-5" as const;
+export const CLAUDE_MODEL = "claude-opus-5-6" as const;
 export const CLAUDE_REASONING_EFFORT = "xhigh" as const;
 
 export type EngineChoice = "codex" | "claude";
@@ -20,13 +20,14 @@ export const INVALID_MODEL_SETTINGS_MESSAGE = '선택한 CLI에서 지원하는 
 
 const codexEfforts = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
 const claudeEfforts = ['low', 'medium', 'high', 'xhigh', 'max'];
-// Codex 0.174.0 model/list and Claude Code 2.1.337 initialize (2026-12-05). Served until a live list arrives
+// Codex 0.179.0 model/list and Claude Code 2.1.358 initialize (2026-12-24). Served until a live list arrives
 // (runtime/model-catalog.ts). Claude Haiku 4.5 is left out: it has no effort levels and the portal always sends one.
 // These are selectable configurations, not a promise of account model access.
 export const FALLBACK_MODEL_OPTIONS: ModelOptions = {
   codex: [
-    { id: HUMANIZE_MODEL, label: 'GPT-6.2 Sol', efforts: codexEfforts },
+    { id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra', efforts: [...codexEfforts, 'persistent'] },
     { id: 'gpt-6.2-astra', label: 'GPT-6.2 Astra', efforts: codexEfforts },
+    { id: HUMANIZE_MODEL, label: 'GPT-6.2 Sol', efforts: codexEfforts },
     { id: 'gpt-6.1-terra', label: 'GPT-6.1 Terra', efforts: codexEfforts },
     { id: 'gpt-6.1-sol', label: 'GPT-6.1 Sol', efforts: codexEfforts },
     { id: 'gpt-6-astra', label: 'GPT-6 Astra', efforts: codexEfforts },
@@ -35,18 +36,19 @@ export const FALLBACK_MODEL_OPTIONS: ModelOptions = {
     { id: 'gpt-5.6-luna', label: 'GPT-5.6 Luna', efforts: codexEfforts.slice(0, 5) }
   ],
   claude: [
-    { id: CLAUDE_MODEL, label: 'Claude Opus 5.5', efforts: claudeEfforts },
+    { id: CLAUDE_MODEL, label: 'Claude Opus 5.6', efforts: claudeEfforts },
     { id: 'claude-fable-5-2', label: 'Claude Fable 5.2', efforts: claudeEfforts },
-    { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5', efforts: claudeEfforts },
+    { id: 'claude-sonnet-5-6', label: 'Claude Sonnet 5.6', efforts: claudeEfforts },
     { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5', efforts: claudeEfforts },
+    { id: 'claude-opus-5-5', label: 'Claude Opus 5.5', efforts: claudeEfforts },
+    { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5', efforts: claudeEfforts },
     { id: 'claude-fable-5-1', label: 'Claude Fable 5.1', efforts: claudeEfforts },
     { id: 'claude-sonnet-5', label: 'Claude Sonnet 5', efforts: claudeEfforts },
     { id: 'claude-opus-5', label: 'Claude Opus 5', efforts: claudeEfforts },
     { id: 'claude-fable-5', label: 'Claude Fable 5', efforts: claudeEfforts },
     { id: 'claude-opus-4-8', label: 'Claude Opus 4.8', efforts: claudeEfforts },
     { id: 'claude-opus-4-7', label: 'Claude Opus 4.7', efforts: claudeEfforts },
-    { id: 'claude-opus-4-6', label: 'Claude Opus 4.6', efforts: ['low', 'medium', 'high', 'max'] },
-    { id: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6', efforts: ['low', 'medium', 'high', 'max'] }
+    { id: 'claude-opus-4-6', label: 'Claude Opus 4.6', efforts: ['low', 'medium', 'high', 'max'] }
   ]
 };
 

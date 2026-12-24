@@ -10,17 +10,18 @@ import type { CommandRequest } from '../../src/process/command-runner.js';
 
 it('defaults remain unchanged and provider/model effort combinations are validated',()=>{
   expect(parseModelSettings('codex')).toEqual({model:'gpt-6.2-sol',effort:'high'});
-  expect(parseModelSettings('claude')).toEqual({model:'claude-opus-5-5',effort:'xhigh'});
+  expect(parseModelSettings('claude')).toEqual({model:'claude-opus-5-6',effort:'xhigh'});
   expect(()=>parseModelSettings('codex','claude-opus-5','high')).toThrow();
   expect(()=>parseModelSettings('codex','gpt-5.6-luna','ultra')).toThrow();
   expect(()=>parseModelSettings('claude','claude-sonnet-5','ultra')).toThrow();
-  expect(parseModelSettings('claude','claude-opus-5-5','max')).toEqual({model:'claude-opus-5-5',effort:'max'});
-  expect(()=>parseModelSettings('claude','claude-opus-5-5','ultra')).toThrow();
-  expect(()=>parseModelSettings('codex','claude-opus-5-5','high')).toThrow();
+  expect(parseModelSettings('claude','claude-opus-5-6','max')).toEqual({model:'claude-opus-5-6',effort:'max'});
+  expect(()=>parseModelSettings('claude','claude-opus-5-6','ultra')).toThrow();
+  expect(()=>parseModelSettings('codex','claude-opus-5-6','high')).toThrow();
   expect(parseModelSettings('claude','claude-sonnet-5-5','max')).toEqual({model:'claude-sonnet-5-5',effort:'max'});
   expect(()=>parseModelSettings('claude','claude-sonnet-5-5','ultra')).toThrow();
   expect(parseModelSettings('codex','gpt-6-sol','ultra')).toEqual({model:'gpt-6-sol',effort:'ultra'});
   expect(()=>parseModelSettings('codex','gpt-6-luna','ultra')).toThrow();
+  expect(parseModelSettings('codex','gpt-6.3-astra')).toEqual({model:'gpt-6.3-astra',effort:'high'});
   expect(parseModelSettings('codex','gpt-6.1-sol','ultra')).toEqual({model:'gpt-6.1-sol',effort:'ultra'});
   expect(parseModelSettings('claude','claude-haiku-5-5','max')).toEqual({model:'claude-haiku-5-5',effort:'max'});
   expect(()=>parseModelSettings('claude','claude-haiku-5-5','ultra')).toThrow();
@@ -52,27 +53,28 @@ afterEach(()=>resetModelCatalog());
 
 it('retains distinct, correctly labelled fallback model choices in CLI order',()=>{
   expect(getModelOptions()).toEqual(FALLBACK_MODEL_OPTIONS);
-  expect(FALLBACK_MODEL_OPTIONS.codex.map(x=>x.id)).toEqual(['gpt-6.2-sol','gpt-6.2-astra','gpt-6.1-terra','gpt-6.1-sol','gpt-6-astra','gpt-6-sol','gpt-6-luna',
+  expect(FALLBACK_MODEL_OPTIONS.codex.map(x=>x.id)).toEqual(['gpt-6.3-astra','gpt-6.2-astra','gpt-6.2-sol','gpt-6.1-terra','gpt-6.1-sol','gpt-6-astra','gpt-6-sol','gpt-6-luna',
     'gpt-5.6-luna']);
   expect(FALLBACK_MODEL_OPTIONS.claude.map(x=>[x.id,x.label])).toEqual([
-    ['claude-opus-5-5','Claude Opus 5.5'],
+    ['claude-opus-5-6','Claude Opus 5.6'],
     ['claude-fable-5-2','Claude Fable 5.2'],
-    ['claude-sonnet-5-5','Claude Sonnet 5.5'],
+    ['claude-sonnet-5-6','Claude Sonnet 5.6'],
     ['claude-haiku-5-5','Claude Haiku 5.5'],
+    ['claude-opus-5-5','Claude Opus 5.5'],
+    ['claude-sonnet-5-5','Claude Sonnet 5.5'],
     ['claude-fable-5-1','Claude Fable 5.1'],
     ['claude-sonnet-5','Claude Sonnet 5'],
     ['claude-opus-5','Claude Opus 5'],
     ['claude-fable-5','Claude Fable 5'],
     ['claude-opus-4-8','Claude Opus 4.8'],
     ['claude-opus-4-7','Claude Opus 4.7'],
-    ['claude-opus-4-6','Claude Opus 4.6'],
-    ['claude-sonnet-4-6','Claude Sonnet 4.6']
+    ['claude-opus-4-6','Claude Opus 4.6']
   ]);
   // Haiku 4.5 has no effort levels and the portal always sends one.
   expect(FALLBACK_MODEL_OPTIONS.claude.some(x=>x.id.includes('haiku-4'))).toBe(false);
   expect(parseModelSettings('codex','gpt-6.1-terra','ultra')).toEqual({model:'gpt-6.1-terra',effort:'ultra'});
   expect(parseModelSettings('claude','claude-fable-5-2','xhigh')).toEqual({model:'claude-fable-5-2',effort:'xhigh'});
-  expect(()=>parseModelSettings('claude','claude-sonnet-4-6','xhigh')).toThrow();
+  expect(()=>parseModelSettings('claude','claude-opus-4-6','xhigh')).toThrow();
   // An omitted effort follows the defaults rule for that model instead of failing on the engine default level.
   expect(parseModelSettings('claude','claude-opus-4-6')).toEqual({model:'claude-opus-4-6',effort:'high'});
   expect(parseModelSettings('codex','gpt-6-luna')).toEqual({model:'gpt-6-luna',effort:'high'});
@@ -100,7 +102,7 @@ describe('live model list',()=>{
     expect(parseModelSettings('codex')).toEqual({model:'gpt-7-nova',effort:'high'});
     setLiveModels('codex',[{id:'gpt-6-luna',label:'GPT-6 Luna',efforts:['low','medium']},nova]);
     expect(getModelDefaults().codex).toEqual({model:'gpt-6-luna',effort:'low'});
-    expect(getModelDefaults().claude).toEqual({model:'claude-opus-5-5',effort:'xhigh'});
+    expect(getModelDefaults().claude).toEqual({model:'claude-opus-5-6',effort:'xhigh'});
   });
   it('takes the effort from the configured level, the CLI default, high, then the first level',()=>{
     const only=(efforts:string[],cliEffort?:string)=>{setLiveModels('claude',[{id:'claude-fable-6',label:'Claude Fable 6',efforts}],{model:'claude-fable-6',effort:cliEffort});return getModelDefaults().claude;};
