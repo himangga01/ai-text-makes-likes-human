@@ -77,7 +77,7 @@ describe("GET /api/health", () => {
       expect(await response.json()).toEqual({
         rewriteOptions: expect.arrayContaining([{id:'very-strong',label:'매우 강하게',description:expect.any(String)}]),
         modelOptions: FALLBACK_MODEL_OPTIONS,
-        modelDefaults: { codex: { model: 'gpt-6.2-sol', effort: 'high' }, claude: { model: 'claude-opus-5-5', effort: 'xhigh' } },
+        modelDefaults: { codex: { model: 'gpt-6.2-sol', effort: 'high' }, claude: { model: 'claude-opus-5-6', effort: 'xhigh' } },
         inputLimits: { maxInputChars: 100000, maxTextFileBytes: 1048576 },
         checkedAt: expect.any(String),
         documentsAvailable: false,
@@ -140,7 +140,7 @@ describe("GET /api/health", () => {
       expect(body).toEqual({
         rewriteOptions: expect.arrayContaining([{id:'very-strong',label:'매우 강하게',description:expect.any(String)}]),
         modelOptions: FALLBACK_MODEL_OPTIONS,
-        modelDefaults: { codex: { model: 'gpt-6.2-sol', effort: 'high' }, claude: { model: 'claude-opus-5-5', effort: 'xhigh' } },
+        modelDefaults: { codex: { model: 'gpt-6.2-sol', effort: 'high' }, claude: { model: 'claude-opus-5-6', effort: 'xhigh' } },
         inputLimits: { maxInputChars: 100000, maxTextFileBytes: 1048576 },
         checkedAt: expect.any(String),
         status: "degraded",
@@ -185,7 +185,7 @@ describe("live model catalog", () => {
         expect(response.status).toBe(preflight.ready ? 200 : 503);
         expect(await response.json()).toMatchObject({
           modelOptions: { codex: [nova], claude: FALLBACK_MODEL_OPTIONS.claude },
-          modelDefaults: { codex: { model: "gpt-7-nova", effort: "high" }, claude: { model: "claude-opus-5-5", effort: "xhigh" } },
+          modelDefaults: { codex: { model: "gpt-7-nova", effort: "high" }, claude: { model: "claude-opus-5-6", effort: "xhigh" } },
           modelCatalog: { codex: { source: "live", checkedAt: expect.any(String), cliVersion: "0.167.0" }, claude: { source: "fallback", lastError: "spawn" } }
         });
       } finally { await close(running.server); }

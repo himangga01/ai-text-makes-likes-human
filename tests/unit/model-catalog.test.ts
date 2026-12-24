@@ -19,7 +19,7 @@ function harness(outcomes: Partial<Record<EngineChoice, Outcome[]>> = {}) {
     logger: { info: value => logs.push(value), error: value => logs.push(value) },
     discover: async engine => {
       calls.push(engine);
-      const next = outcomes[engine]?.shift() ?? { engine, models: engine === 'codex' ? codexList : [model('claude-opus-5-5')], excluded: [] };
+      const next = outcomes[engine]?.shift() ?? { engine, models: engine === 'codex' ? codexList : [model('claude-opus-5-6')], excluded: [] };
       if (next instanceof Error) throw next;
       return next;
     }
@@ -184,7 +184,7 @@ describe('ModelCatalogService', () => {
       { cliDefault: { model: 'gpt-7-nova', effort: 'medium' } })] });
     expect(getModelDefaults().codex).toEqual({ model: 'gpt-6.2-sol', effort: 'high' });
     await test.service.refresh('codex');
-    expect(getModelDefaults()).toEqual({ codex: { model: 'gpt-7-nova', effort: 'medium' }, claude: { model: 'claude-opus-5-5', effort: 'xhigh' } });
+    expect(getModelDefaults()).toEqual({ codex: { model: 'gpt-7-nova', effort: 'medium' }, claude: { model: 'claude-opus-5-6', effort: 'xhigh' } });
   });
 
   it('lets a health response wait, briefly, for the first discovery only', async () => {

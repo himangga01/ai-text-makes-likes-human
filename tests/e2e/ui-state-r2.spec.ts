@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { FALLBACK_MODEL_OPTIONS } from '../../src/engine/model-policy.js';
 
 const providers={codex:{ready:true,installed:true,authenticated:true,message:'Codex 사용 가능'},claude:{ready:true,installed:true,authenticated:true,message:'Claude 사용 가능'}};
-const healthy={status:'ready',modelOptions:FALLBACK_MODEL_OPTIONS,modelDefaults:{codex:{model:'gpt-6.2-sol',effort:'high'},claude:{model:'claude-opus-5-5',effort:'xhigh'}},providers,documentsAvailable:true};
+const healthy={status:'ready',modelOptions:FALLBACK_MODEL_OPTIONS,modelDefaults:{codex:{model:'gpt-6.2-sol',effort:'high'},claude:{model:'claude-opus-5-6',effort:'xhigh'}},providers,documentsAvailable:true};
 const ndjson=(values:unknown[])=>values.map(x=>JSON.stringify(x)).join('\n')+'\n';
 const completed=ndjson([{type:'accepted',jobId:'j',position:0},{type:'result-start'},{type:'result-delta',text:'다듬은 결과'},{type:'done',chunks:1,elapsedMs:1}]);
 async function ready(page:Page){await page.goto('/');await expect(page.locator('#codex-connection')).toHaveAttribute('data-state','ready');}
@@ -56,9 +56,9 @@ test('R2-4.3: a queue-full rejection keeps the document',async({page})=>{
 });
 
 test('R2-4.4: server model defaults apply when nothing was saved, and only explicit choices persist',async({page})=>{
-  await page.route('**/api/health',r=>r.fulfill({json:{...healthy,modelDefaults:{codex:{model:'gpt-6-sol',effort:'low'},claude:{model:'claude-opus-5-5',effort:'medium'}}}}));
+  await page.route('**/api/health',r=>r.fulfill({json:{...healthy,modelDefaults:{codex:{model:'gpt-6-sol',effort:'low'},claude:{model:'claude-opus-5-6',effort:'medium'}}}}));
   await ready(page);
-  await expect(page.locator('#claude-model')).toHaveValue('claude-opus-5-5');await expect(page.locator('#claude-effort')).toHaveValue('medium');
+  await expect(page.locator('#claude-model')).toHaveValue('claude-opus-5-6');await expect(page.locator('#claude-effort')).toHaveValue('medium');
   await expect(page.locator('#claude-effort option[value="medium"]')).toContainText('기본');
   await expect(page.locator('#codex-model')).toHaveValue('gpt-6-sol');await expect(page.locator('#codex-effort')).toHaveValue('low');
   await page.locator('#codex-effort').selectOption('high');

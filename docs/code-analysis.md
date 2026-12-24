@@ -142,9 +142,9 @@ Sources: [Office model/export](../engine_runtime/documents/model.py), [Office wo
 
 | Policy | Codex | Claude |
 | --- | --- | --- |
-| Source default | `gpt-6.2-sol` / `high` | `claude-opus-5-5` / `xhigh` |
+| Source default | `gpt-6.2-sol` / `high` | `claude-opus-5-6` / `xhigh` |
 | Model list | Live from `codex app-server` `model/list` (visible models with effort levels) | Live from the stream-json `initialize` control response (models with effort levels, aliases resolved) |
-| Fallback IDs (Codex 0.174.0 / Claude Code 2.1.337, 2026-12-05) | `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6-astra`, `gpt-6-sol`, `gpt-6-luna`, `gpt-5.6-luna` | `claude-opus-5-5`, `claude-fable-5-2`, `claude-sonnet-5-5`, `claude-haiku-5-5`, `claude-fable-5-1`, `claude-sonnet-5`, `claude-opus-5`, `claude-fable-5`, `claude-opus-4-8`, `claude-opus-4-7`, `claude-opus-4-6`, `claude-sonnet-4-6` |
+| Fallback IDs (Codex 0.179.0 / Claude Code 2.1.358, 2026-12-24) | `gpt-6.3-astra`, `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6-astra`, `gpt-6-sol`, `gpt-6-luna`, `gpt-5.6-luna` | `claude-opus-5-6`, `claude-fable-5-2`, `claude-sonnet-5-6`, `claude-haiku-5-5`, `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-fable-5-1`, `claude-sonnet-5`, `claude-opus-5`, `claude-fable-5`, `claude-opus-4-8`, `claude-opus-4-7`, `claude-opus-4-6` |
 | CLI mode | Ephemeral exec from a new empty temp directory outside the project; user config/rules ignored; every tool and extension the CLI can turn off is off (shell, code-mode host, sub-agents, web search, image tools, hooks, plugins, skills, memories, project instructions); read-only sandbox; schema/final-message file | Restricted print mode with `--safe-mode` and `--disable-slash-commands` from a new empty temp directory; CLAUDE.md and auto-memory switched off; strict MCP config; no tools or session persistence; JSON schema/envelope |
 | Readiness | Version command, parsed Codex 0.x minimum 0.149, login status | Version command, auth status with `loggedIn: true` |
 
