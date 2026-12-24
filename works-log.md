@@ -1,5 +1,114 @@
 # Works Log
 
+## 2026-12-24 — Engine im-not-ai 2b38e63 (label 2.5.4), 0.5.9, deployed
+
+**Request:** "/Users/wisdom/wisdom_project/im-not-ai 업데이트함 우리 엔진도 업데이트해". The work first stopped at a local branch. Then "ㅇㅇ 모두승인 커푸" approved the merge, the push, the restart and the fork push.
+
+**Source.** The local checkout is clean at `2b38e63`, equal to upstream HEAD (`ls-remote`). Our pin `382d899` is an ancestor. The label is 2.5.4, but HEAD also contains the comma fix that upstream comments call 2.5.5.
+
+**What changed in the synced files (12):**
+- Lexicon 115 → 197 entries (68 WEB, 14 ISS). The first 115 are unchanged.
+- C-11: connective commas are thinned by half, and only from 4 per 1,000 characters. The stripper keeps a writer's comma after an unchanged word.
+- Change-rate thresholds for short texts: 55/75% up to 150 characters, back to 30/50% at 400.
+- Heading comparison ignores emoji and a genre cliché tail. A decimal such as "0.2)" is not a footnote marker.
+- Passive counters (metrics_v2).
+
+**Patch rebase.** Two files conflicted. `strip_injected_commas.py` keeps upstream's word budget plus the portal's noun-list and inch-mark exceptions; `checks.py` joins both marker conditions. Pristine `2b38e63` plus the new patch equals the vendor tree, and UPSTREAM.md equals the sync-engine.ps1 output.
+
+**Portal changes.**
+- `workflow.warning_reasons` used a fixed 30%. It now follows the vendor verdict; otherwise a short text within the new limit was retried whenever P1 also warned.
+- `comma_guard.py` stays: the vendor still deletes the comma of a word that was itself edited (1 of 2 in the test case).
+- **Problem found by live conversion.** With all 197 entries, a 157-character text came back unchanged after a retry, while the old engine fixed one sentence.
+  - Cause: the direct-text preservation check rejects the lexicon's own example edit for 34 of the 77 new example pairs, and one rejected sentence discards the whole first attempt.
+  - Fix: `DIRECT_TEXT_REJECTED` in `lexical_check.py` leaves 39 of the 82 new entries out of direct text (34 by the check, 5 without an example pair judged with one constructed edit each). Files at normal get all of them. `tests/integration/lexical-direct-text.test.ts` compares the set with the check.
+  - Loosening the check instead was not done: the owner set it on 2026-11-22 to exempt only the flagged noun.
+
+**Verification** (final code):
+- typecheck clean; vitest 941 passed, 10 skipped; documents 106 OK; e2e 65 passed, 9 skipped.
+- Python skill tests: 778 in five parallel shards. Four v2 timing subtests exceeded their budgets under that load and passed when run alone.
+- Live, side servers 7898 (0.5.8) and 7899 (new), Claude Opus 5.6 xhigh, normal, one or two runs per text:
+  - 505-character essay: the old engine removed both writer commas, the new one kept both.
+  - 157 characters: 1 edit before, 2 now, one call in both of the new runs; gpt-6.2-sol/high gave the same text.
+  - 85 characters, three metaphors in three sentences: rolled back to the source on both engines.
+- Both side servers were stopped.
+
+**Deployment (15:29:04).**
+- `/api/status` idle before the merge and again before the restart. The branch does not touch the personal-line files, so nothing was stashed.
+- Merged into main as `c5bbe2f`, then `npm run build`, `build-skill-bridge.mjs` and the restart with `SUPER_SEJONG_V2_SHADOW=1` in one run: exit 0, PID 44670 → 40859.
+- main pushed (`c81ff74..c5bbe2f`). The fork was fast-forwarded from a separate bare clone (`382d899..2b38e63`, `ls-remote` confirmed).
+- **Checks after the restart:**
+  - health ready, engine 2.5.4, documents available, shadow flag and `HOST=127.0.0.1` set, listener `127.0.0.1:7882` only;
+  - external `/` 303 and `/api/status` 401; error log 0 bytes;
+  - MCP `humanize_status` ready with PID 40859 and 2.5.4;
+  - one real conversion with the default (157 characters): 5.9 s, 1 call, no rollback, 2 edits;
+  - skill Gateway `prepare` (no model call): the direct-text block leaves out "발목을 잡다", the file block has it.
+
+**Open:** Windows builds of 0.5.9 (app and skill ZIPs). The new C-11 rule refers to `c11_comma_per_1k`, which the portal prompt does not carry; the model uses the threshold written in the rule.
+
+## 2026-12-24 — Claude default to Opus 5.6 (0.5.8, deployed); shadow flag in the Hermes startup hook
+
+**Request:** "1, 2 진행" — (1) make Claude Opus 5.6 the default after checking the new models, and tidy the fallback list; (2) add the shadow flag to the Hermes startup hook.
+
+**1. Model default — commits `3c06eb4` and `44ba603` (persistent level), merged as `c81ff74`, pushed.**
+- `CLAUDE_MODEL` `claude-opus-5-5` → `claude-opus-5-6`, effort still `xhigh`. The page fallbacks, tests, docs and release note 0.5.8 follow.
+- Fallback lists equal the live lists of Codex 0.179.0 (9) and Claude Code 2.1.358 (13): added gpt-6.3-astra, claude-opus-5-6, claude-sonnet-5-6; removed claude-sonnet-4-6. The test server started with no `model_catalog_updated` line.
+- Official docs: Opus 5.6 was released 2026-12-21 at the same price as 5.5, efforts low–max. It needs 30-day data retention, which 5.5 does not.
+- Tests: typecheck clean; vitest 939 passed, 10 skipped; e2e 65 passed, 9 skipped. The first run skipped 22 and e2e did not start, because `PYTHON_COMMAND` was not set to the Hermes venv Python.
+- Live conversions on an isolated server (port 7899, own runtime root), two synthetic texts:
+  - 498 chars, normal: Opus 5.6 xhigh 26.2/27.9 s; Opus 5.5 xhigh 56.0/56.5 s; Opus 5.6 high 21.4/21.4 s; Opus 5.6 medium 12.7/11.2 s; Sonnet 5.6 xhigh 25.3 s; gpt-6.2-sol high 52.2 s; gpt-6.3-astra high 39.9 s; gpt-6.3-astra persistent 128.9 s.
+  - 1,147 chars, strong: Opus 5.6 xhigh 61.7 s; Opus 5.5 xhigh 116.2 s; Opus 5.6 medium 19.2 s; gpt-6.3-astra high 77.6 s.
+  - Rolled back to the source by the fidelity checks: gpt-6.3-astra on the short text (high and persistent), Opus 5.6 medium on the long text. So `xhigh` stays the default.
+  - Small sample (1–2 runs each); it shows a tendency only.
+- `persistent` (gpt-6.3-astra only): OpenAI describes the mode as working for up to 24 h. The portal stops a model call at 10 minutes. Hiding it was proposed and approved ("ㅇㅇ 승인"): `HIDDEN_EFFORTS` in `model-policy.ts` drops it from live and fallback lists. One new test; vitest 940 passed, 10 skipped; e2e 65 passed, 9 skipped.
+
+**2. Hermes startup hook — done.** `~/.hermes/hooks/ai-text-portal-startup/handler.py` (not in git) now passes `env={**os.environ, "SUPER_SEJONG_V2_SHADOW": "1"}` to `hermes-service.js reconcile`, plus `import os`. sha256 before `39c7c415…9bb7`.
+- Checked by running the real handler with `subprocess.run` replaced: right command, flag set, rest of the environment kept. Not checked with a real Gateway start; it applies from the next one.
+- `docs/operations.md` and the wrong reboot sentence in `docs/HANDOFF-2026-12-18.md` are corrected in the same release.
+
+**3. Deployment ("ㅇㅇ 승인", 13:53:57, idle confirmed first).** Merge, push, `npm run build`, `build-skill-bridge.mjs`, restart with the shadow flag: PID 88724 → 44670.
+- Health ready, engine 2.4.8, default claude-opus-5-6/xhigh, 9 Codex and 13 Claude models from live lists, no `persistent`; listener `127.0.0.1:7882`; shadow flag on; external `/` 303, `/api/status` 401; MCP `humanize_status` ready; error log empty.
+- One real conversion on production with the default (498 chars): done in 30.1 s, 2 calls, no rollback, shadow counts recorded.
+- `~/.hermes/skills/portal-service/SKILL.md` line 29 now names `claude-opus-5-6` (approved with the deploy). sha256 before `92565a97…b133`.
+- The shared cloudflared was updated to 2026.12.2 by another session at 13:49 (about 6 s outage, their report).
+
+**Open:** confirm the hook's flag at the next real reboot; the blog policy (Opus 5.5 high) is separate and untouched; Windows builds of 0.5.8 were not made.
+
+## 2026-12-24 — Handoff and server check, restart; Claude Opus 5.6 and Sonnet 5.6 seen
+
+**Request:** "핸드오프 확인, 서버상태확인, 서버 재시작".
+
+**Before the restart (13:17):**
+- PID 72696, started 12-22 16:54 by `portal-checkup-2d`: healthy, 0 jobs, listener `127.0.0.1:7882`, shadow flag on. No reboot since 12-18.
+- The checkup reports of 12-18, 12-20 and 12-22 were all "정상": 0 transforms, 0 failures, 0 outside logins. The hourly watchdog was ok at 13:00.
+- `dist/` and the skill bridge are the 12-05 builds; no code was merged since. Main equals origin/main (`ebb2402`). Disk 81 GiB free.
+
+**Restart (13:17:44, idle confirmed first):** PID 72696 → 88724 with `SUPER_SEJONG_V2_SHADOW=1`.
+- Health ready, engine 2.4.8, documents available, Codex 0.179.0 and Claude Code 2.1.358 ready, both model lists live.
+- Tunnel `/` 303, `/api/status` 401. The error log is empty.
+- No real transform was run.
+
+**Model change:** the Claude list now has 13 models; `claude-opus-5-6` and `claude-sonnet-5-6` are new. Neither was called through the portal. The defaults are unchanged (gpt-6.2-sol/high, claude-opus-5-5/xhigh).
+
+**Open (unchanged since 12-18):** the Hermes startup hook still starts the portal without the shadow flag; `FALLBACK_MODEL_OPTIONS` lags the live lists (gpt-6.3-astra, the two new Claude models, claude-sonnet-4-6); Windows builds; the wrong reboot sentence in `docs/HANDOFF-2026-12-18.md`.
+
+## 2026-12-18 — After the reboot: handoff checked, portal restarted with shadow recording
+
+**Request:** "핸드오프 확인, 서버상태확인, 서버 재시작".
+
+**Found:**
+- The Mac booted at 16:24. The portal was already up (PID 920, started 16:32:59), healthy, 0 jobs, listener `127.0.0.1:7882`.
+- It ran **without `SUPER_SEJONG_V2_SHADOW`**, so v2 shadow recording was off from 16:32:59 to 16:38. No transform ran in that time, so no record was lost.
+- Cause: the Hermes hook `~/.hermes/hooks/ai-text-portal-startup/handler.py` runs `hermes-service.js reconcile` on `gateway:startup` and does not set the flag. The Gateway loaded the hook at 16:32:47.
+- This corrects the handoff below: after a reboot the portal does come back when the Hermes Gateway starts (about 9 minutes after boot this time), not only through the watchdog. It comes back without the flag.
+
+**Restart (16:38:11, idle confirmed first):** PID 920 → 9060 with `SUPER_SEJONG_V2_SHADOW=1`.
+- Health ready, engine 2.4.8, documents available, Codex 0.175.0 and Claude Code 2.1.352 ready, both model lists live.
+- Tunnel `/` 303, `/api/status` 401. MCP `humanize_status` ready (PID 9060).
+- The log has only the known `model_catalog_updated` events; the error log is empty.
+- No real transform was run.
+
+**Open:** the hook was not changed (it belongs to Hermes; owner's decision). Until it sets the flag, every Gateway start that finds the portal down starts it without recording. `portal-checkup-2d` is due at 16:51 and restarts with the flag.
+
 ## 2026-12-18 — Handoff before a Mac reboot
 
 **Request:** "커푸하고, 재부팅 할꺼야 핸드오프 작성 및 필요한 작업 진행해".
