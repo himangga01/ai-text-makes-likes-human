@@ -299,8 +299,10 @@ MCP 서버 자체에는 시간 제한이 없고, 포털이 한 구간을 10분 �
 어느 쪽도 프롬프트를 보내지 않으므로 사용량은 들지 않습니다. 목록이 바뀌면 웹·데스크톱 앱의 연결 설정이 새로 고침 없이 따라 바뀝니다. 목록에 없는 모델로 요청이 오면 그 자리에서 목록을 한 번 더 확인한 뒤 받거나 거절합니다. 엔진별로 목록을 어디서 받았는지(`live`: CLI, `fallback`: 기본 목록)와 확인 시각은 `/api/health`의 `modelCatalog`에 나옵니다.
 
 CLI에 물을 수 없으면 아래 기본 목록을 씁니다. 2026-12-24에 Codex CLI 0.179.0과 Claude Code 2.1.358에서 받은 목록입니다.
-- **GPT:** GPT-6.3 Astra는 `low`~`ultra`와 `persistent`, GPT-6.2 Astra, GPT-6.2 Sol, GPT-6.1 Terra, GPT-6.1 Sol, GPT-6 Astra, GPT-6 Sol은 `low`~`ultra`이고, GPT-6 Luna와 GPT-5.6 Luna는 `low`~`max`입니다.
+- **GPT:** GPT-6.3 Astra, GPT-6.2 Astra, GPT-6.2 Sol, GPT-6.1 Terra, GPT-6.1 Sol, GPT-6 Astra, GPT-6 Sol은 `low`~`ultra`이고, GPT-6 Luna와 GPT-5.6 Luna는 `low`~`max`입니다.
 - **Claude:** Opus 5.6, Fable 5.2, Sonnet 5.6, Haiku 5.5, Opus 5.5, Sonnet 5.5, Fable 5.1, Sonnet 5, Opus 5, Fable 5, Opus 4.8, Opus 4.7은 `low`~`max`입니다. Opus 4.6은 `low`·`medium`·`high`·`max`입니다.
+
+GPT-6.3 Astra의 `persistent` 단계는 CLI 목록에 있어도 보여 주지 않습니다. 최대 24시간까지 작업하는 방식인데 포털은 모델 호출을 10분에 끊기 때문입니다.
 
 목록에 넣지 않는 모델도 있습니다.
 - CLI가 숨긴 모델(Codex의 `gpt-reserve`, `codex-auto-review`)

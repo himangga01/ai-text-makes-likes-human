@@ -93,6 +93,13 @@ describe('live model list',()=>{
     expect(getModelOptions()).toEqual(FALLBACK_MODEL_OPTIONS);
     expect(()=>parseModelSettings('codex','gpt-7-nova','low')).toThrow();
   });
+  it('never offers the persistent level, which outlives the portal call timeout',()=>{
+    setLiveModels('codex',[{id:'gpt-6.3-astra',label:'GPT-6.3 Astra',efforts:['low','high','ultra','persistent']}]);
+    expect(getModelOptions().codex).toEqual([{id:'gpt-6.3-astra',label:'GPT-6.3 Astra',efforts:['low','high','ultra']}]);
+    expect(()=>parseModelSettings('codex','gpt-6.3-astra','persistent')).toThrow();
+    resetModelCatalog();
+    expect(FALLBACK_MODEL_OPTIONS.codex.some(x=>x.efforts.includes('persistent'))).toBe(false);
+  });
   it('picks the configured default, then the CLI default, then the first model',()=>{
     setLiveModels('codex',[nova,{id:HUMANIZE,label:'GPT-6.2 Sol',efforts:['low','medium','high']}],{model:'gpt-7-nova',effort:'xhigh'});
     expect(getModelDefaults().codex).toEqual({model:HUMANIZE,effort:'high'});

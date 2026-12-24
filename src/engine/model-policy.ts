@@ -25,7 +25,7 @@ const claudeEfforts = ['low', 'medium', 'high', 'xhigh', 'max'];
 // These are selectable configurations, not a promise of account model access.
 export const FALLBACK_MODEL_OPTIONS: ModelOptions = {
   codex: [
-    { id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra', efforts: [...codexEfforts, 'persistent'] },
+    { id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra', efforts: codexEfforts },
     { id: 'gpt-6.2-astra', label: 'GPT-6.2 Astra', efforts: codexEfforts },
     { id: HUMANIZE_MODEL, label: 'GPT-6.2 Sol', efforts: codexEfforts },
     { id: 'gpt-6.1-terra', label: 'GPT-6.1 Terra', efforts: codexEfforts },
@@ -56,6 +56,8 @@ export const FALLBACK_MODEL_OPTIONS: ModelOptions = {
 // (Codex reads the effort inside a -c override), so only plain tokens are taken from a discovered list.
 const MODEL_ID = /^[A-Za-z0-9][\w.:/@[\]-]{0,127}$/;
 const EFFORT = /^[a-z][a-z0-9_-]{0,31}$/;
+// Codex's `persistent` keeps working for up to 24 h; a portal model call is cut at 10 minutes (config chunkTimeoutMs).
+const HIDDEN_EFFORTS: ReadonlySet<string> = new Set(['persistent']);
 let options: ModelOptions;
 let cliDefaults: Partial<Record<EngineChoice, CliModelDefault>>;
 let defaults: Record<EngineChoice, ModelSettings>;
@@ -92,7 +94,7 @@ export function setLiveModels(engine: EngineChoice, models: readonly { id: strin
   const seen = new Set<string>(); const list: ModelOption[] = [];
   for (const model of models) {
     if (typeof model?.id !== 'string' || !MODEL_ID.test(model.id) || seen.has(model.id) || !Array.isArray(model.efforts)) continue;
-    const efforts = [...new Set(model.efforts.filter(level => typeof level === 'string' && EFFORT.test(level)))];
+    const efforts = [...new Set(model.efforts.filter(level => typeof level === 'string' && EFFORT.test(level) && !HIDDEN_EFFORTS.has(level)))];
     if (!efforts.length) continue;
     seen.add(model.id);
     list.push({ id: model.id, label: typeof model.label === 'string' && model.label.trim() ? model.label.trim() : model.id, efforts });
