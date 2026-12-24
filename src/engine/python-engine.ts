@@ -410,15 +410,16 @@ export class PythonEngine {
 
   /** The vendor lexical layer's check for one source (engine_runtime/lexical_check.py, genre essay like prepare):
    * the [어휘 점검] block and the nouns the direct-text concept guard may let the rewrite replace. It never fails
-   * the job: any failure means no block and no exemption. Only cancellation propagates. */
-  async lexicalHints(sourcePath: string, signal: AbortSignal): Promise<LexicalHints> {
+   * the job: any failure means no block and no exemption. Only cancellation propagates.
+   * directText leaves out the entries whose edits the direct-text preservation check rejects. */
+  async lexicalHints(sourcePath: string, signal: AbortSignal, directText = false): Promise<LexicalHints> {
     const source = path.resolve(sourcePath);
     const none = { hints: "", replaceableNouns: [], failed: true };
     let result: CommandResult;
     try {
       result = await this.run(
         [path.resolve(this.vendorRoot, "../../engine_runtime/lexical_check.py"), "--input", source,
-          "--vendor-root", this.vendorRoot, "--genre", "essay"],
+          "--vendor-root", this.vendorRoot, "--genre", "essay", ...(directText ? ["--direct-text"] : [])],
         path.dirname(source),
         signal
       );

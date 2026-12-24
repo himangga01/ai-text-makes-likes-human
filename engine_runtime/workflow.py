@@ -60,26 +60,26 @@ def lexical(vendor: Path):
     return lexical_layer
 
 
-def lexical_report(source: str, vendor: Path = DEFAULT_VENDOR) -> dict:
+def lexical_report(source: str, vendor: Path = DEFAULT_VENDOR, direct_text: bool = False) -> dict:
     """The lexical check of one source chunk, as the server reads it from engine_runtime/lexical_check.py: the
     [어휘 점검] block and the nouns the direct-text concept guard may let the rewrite replace. The layer never blocks
     a rewrite, so a failure is no block and no exemption."""
     try:
-        report = lexical_check(source, vendor, "essay")
+        report = lexical_check(source, vendor, "essay", direct_text)
     except Exception:
         return {"block": "", "replaceableNouns": []}
     # As on the server, the exemption exists only alongside a block the rewrite was given.
     return report if report["block"] else {"block": "", "replaceableNouns": []}
 
 
-def lexical_hints(source: str, vendor: Path = DEFAULT_VENDOR) -> str:
+def lexical_hints(source: str, vendor: Path = DEFAULT_VENDOR, direct_text: bool = False) -> str:
     """The [어휘 점검] block for one source chunk, or '' when nothing matched or the layer failed."""
-    return lexical_report(source, vendor)["block"]
+    return lexical_report(source, vendor, direct_text)["block"]
 
 
 def lexical_nouns(source: str, vendor: Path = DEFAULT_VENDOR) -> list:
     """The lexicon nouns of one source chunk the direct-text concept guard lets the rewrite replace."""
-    return lexical_report(source, vendor)["replaceableNouns"]
+    return lexical_report(source, vendor, direct_text=True)["replaceableNouns"]
 
 
 def decision(exit_code: int, attempt: int) -> str:

@@ -54,6 +54,16 @@ class Lexicon(unittest.TestCase):
         self.assertIn("바퀴", result["block"])
         self.assertEqual(result["replaceableNouns"], ["바퀴"])
 
+    def test_direct_text_leaves_out_entries_its_preservation_check_rejects(self):
+        text = "높은 금리가 내수 회복의 발목을 잡았다. 이 방식이 빠른 까닭은 단순하다."
+        both, direct = lexical_check(text), lexical_check(text, direct_text=True)
+        self.assertIn("발목", both["block"])
+        self.assertNotIn("발목", direct["block"])
+        self.assertIn("까닭", direct["block"])
+        self.assertEqual(lexical_check("기술과 제도는 두 바퀴다.", direct_text=True), {"block": "", "replaceableNouns": []})
+        self.assertEqual(workflow.lexical_hints(text, direct_text=True), direct["block"])
+        self.assertEqual(workflow.lexical_nouns(text), direct["replaceableNouns"])
+
     def test_literal_uses_and_plain_dates_are_not_flagged(self):
         for text in ("자전거 바퀴를 갈았다.", "오늘 회의에서 예산을 확정했다."):
             with self.subTest(text=text):

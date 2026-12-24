@@ -271,8 +271,9 @@ def next_chunk(job: Path, state: dict, manifest: dict, vendor: Path = DEFAULT_VE
     # Vendor lexical layer: the chunk's [어휘 점검] block, on the first attempt only (as on the server, the conservative
     # retry and the candidate review never get it). It is derived from the hashed chunk source and written again on every
     # call, and the Gateway never reads it back, so it needs no hash of its own.
-    hints = lexical_hints(source, vendor) if state["attempt"] == 1 and not state.get("candidateReview") else ""
-    if strength_route(state.get("rewriteOptions")):
+    direct = strength_route(state.get("rewriteOptions"))
+    hints = lexical_hints(source, vendor, direct) if state["attempt"] == 1 and not state.get("candidateReview") else ""
+    if direct:
         context = bridge("context", **state["rewriteOptions"], attempt=state["attempt"], source=source,
                          quickRules=(vendor / "skills/humanize-korean/references/quick-rules.md").read_text(encoding="utf-8"),
                          candidateReview=state.get("candidateReview"), lexicalHints=hints)
