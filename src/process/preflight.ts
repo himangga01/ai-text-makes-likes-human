@@ -92,8 +92,8 @@ export async function runPreflight(
       engineVersion = sejongVersion;
     } else {
       engineVersion = parseVersion(engineVersionText, "humanize engine");
-      if (engineVersion !== "2.4.8") {
-        return unavailable("Humanize 엔진 2.4.8이 필요합니다.");
+      if (engineVersion !== "2.5.4") {
+        return unavailable("Humanize 엔진 2.5.4이 필요합니다.");
       }
     }
 

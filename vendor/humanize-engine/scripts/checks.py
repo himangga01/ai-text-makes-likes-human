@@ -228,13 +228,39 @@ def extract_headings(text: str) -> list[tuple[str, str]]:
     return heads
 
 
+# 제목의 이모지·장식 기호(#216). C-5 처방이 제목에서 이모지를 지우라고 하므로 제목 비교에서 뺀다.
+# 이모지 결합 문자(ZWJ·VS16·키캡), 도형(■▶◆), 기타 기호·딩뱃(★✅), 기호·화살표(⭐), 그림 문자 블록만
+# 대상이다 — ℃·%·→ 같은 단위·수식 기호는 범위 밖이라 그대로 비교한다.
+_HEADING_DECORATION = re.compile(
+    "[\u200d\u20e3\ufe0f\u25a0-\u25ff\u2600-\u27bf\u2b00-\u2bff\U0001f000-\U0001faff]"
+)
+
+
+def _strip_decoration(line: str) -> str:
+    return _norm_ws(_HEADING_DECORATION.sub("", line))
+
+
+# 제목 끝의 장르 상투구(#216 재현 1). 지시 대상·사실·수치를 바꾸지 않는 꼬리만 —
+# '분석·연구·전망'처럼 내용을 말하는 낱말은 넣지 않는다(빠지면 여전히 heading_lost).
+_HEADING_CLICHE = re.compile(
+    r"\s*(?:에\s?(?:대한|관한)\s?(?:고찰|소고|단상|탐구|소론)|에\s?대하여|[:：]\s?(?:고찰|소고))\s*([?？]?)$"
+)
+
+
+def _strip_cliche(line: str) -> str:
+    return _norm_ws(_HEADING_CLICHE.sub(r"\1", line))
+
+
 def check_headings(original: str, output: str) -> list[Failure]:
     fails: list[Failure] = []
-    out_lines = {_norm_ws(l) for l in output.splitlines() if l.strip()}
+    out_lines = {_strip_decoration(l) for l in output.splitlines() if l.strip()}
+    out_bare = {_strip_cliche(l) for l in out_lines}
     out_joined = _norm_ws(output)
     for line, core in extract_headings(original):
-        if line in out_lines:
+        if _strip_decoration(line) in out_lines:
             continue
+        if _strip_cliche(_strip_decoration(line)) in out_bare:
+            continue  # 제목 줄·수준·내용은 그대로, 장르 상투구 꼬리만 덜어 냄
         if core in out_joined:
             fails.append(Failure(
                 "heading_absorbed",
@@ -252,9 +278,11 @@ def check_headings(original: str, output: str) -> list[Failure]:
 # ("...증가했다.1)"). A space-preceded or line-leading "N) " is a footnote
 # DEFINITION label, not an inline marker. '(3)' style headings are excluded
 # by the '(' lookbehind; '(2024)' style years by the digit lookbehind.
+# Decimals like '(겹침 0.2)' are excluded by the digit+'.' lookbehind, which
+# still keeps a marker after a sentence-final period ("...증가했다.1)").
 # A hyphen or Latin letter before the digits is a version or model name ("GPT-4)"),
 # not a footnote marker.
-_INLINE_MARKER = re.compile(r"(?<=\S)(?<![(\dA-Za-z\-])(\d{1,3})\)")
+_INLINE_MARKER = re.compile(r"(?<=\S)(?<![(\dA-Za-z\-])(?<!\d\.)(\d{1,3})\)")
 # A heading line after the definition block still leaves the block "trailing"
 # (definitions, then "## 부록").
 _BLOCK_HEADING = re.compile(r"^\s*(?:#{1,6}\s|[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩⅪⅫ]+\.\s|제\d+[장절])")

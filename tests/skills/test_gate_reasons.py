@@ -54,13 +54,13 @@ class GateReasonTest(unittest.TestCase):
             with self.subTest(malformed=index):
                 self.assertEqual(workflow.warning_reasons(probe, 1)['codes'], ['UNKNOWN'])
 
-    def test_real_30_50_boundaries_keep_existing_gate_policy(self):
+    def test_real_30_50_boundaries_keep_existing_gate_policy_from_400_characters(self):
         with tempfile.TemporaryDirectory() as directory:
             before, after = Path(directory)/'before.txt', Path(directory)/'after.txt'
             # Hangul placeholders: changed Latin words are a separate name_changed hard failure.
-            before.write_text('가' * 100, encoding='utf-8')
+            before.write_text('가' * 400, encoding='utf-8')
             for changed in (29, 30, 49, 50):
-                after.write_text('가' * (100-changed) + '나' * changed, encoding='utf-8')
+                after.write_text('가' * (400-4*changed) + '나' * (4*changed), encoding='utf-8')
                 first = workflow.verify(before, after)
                 second = workflow.verify(before, after, attempt=2)
                 with self.subTest(changed=changed):
@@ -72,6 +72,24 @@ class GateReasonTest(unittest.TestCase):
                         self.assertLess(first['gate']['exit_code'], 2)
                     if changed >= 30:
                         self.assertEqual(first['policy'], 'retry')
+
+    def test_short_texts_warn_at_55_and_abort_at_75_percent(self):
+        # Vendor 2.5.3: up to 150 characters the rate grows with a few word edits, so the thresholds are higher.
+        with tempfile.TemporaryDirectory() as directory:
+            before, after = Path(directory)/'before.txt', Path(directory)/'after.txt'
+            before.write_text('가' * 100, encoding='utf-8')
+            for changed, exit_code, policy in ((30, 0, 'accept'), (54, 0, 'accept'), (55, 1, 'retry'), (74, 1, 'retry'),
+                                               (75, 2, 'retry')):
+                after.write_text('가' * (100-changed) + '나' * changed, encoding='utf-8')
+                first = workflow.verify(before, after)
+                with self.subTest(changed=changed):
+                    self.assertEqual((first['gate']['exit_code'], first['policy']), (exit_code, policy))
+                    self.assertEqual('P0_CHANGE_RATE' in first['warningReasons']['codes'], changed >= 55)
+
+    def test_a_short_text_rate_the_vendor_accepts_does_not_turn_p1_into_a_retry(self):
+        report = p1_report()
+        report['change_rate']['rate'] = 0.42
+        self.assertEqual(workflow.warning_reasons(report, 1)['codes'], ['P1_STYLE_TARGET'])
 
     def test_real_recorded_candidate_is_accepted_without_retry(self):
         # Under vendor 2.3.2 this recorded reply raised a P1-only advisory: comma_segment_length z +6.21 on a text
@@ -119,7 +137,7 @@ class GateReasonTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             before, after = Path(directory)/'before.txt', Path(directory)/'after.txt'
             before.write_text('가' * 100, encoding='utf-8')
-            after.write_text('가' * 60 + '나' * 40, encoding='utf-8')
+            after.write_text('가' * 40 + '나' * 60, encoding='utf-8')
             first = workflow.verify(before, after)
         self.assertIn('P0_CHANGE_RATE', first['warningReasons']['codes'])
         self.assertEqual(first['policy'], 'retry')
@@ -130,7 +148,7 @@ class GateReasonTest(unittest.TestCase):
         self.assertEqual(workflow.warning_reasons(report,1)['codes'], ['P1_STYLE_TARGET'])
         mutations = [
             lambda p:p.pop('golden'), lambda p:p.update(future_warning=True),
-            lambda p:p['change_rate'].update(rate=0.3),
+            lambda p:p['change_rate'].update(rate=0.55),
             lambda p:p['antithesis'].update(verdict='unknown'),
             lambda p:p['modality'].update(verdict='unknown'),
             lambda p:p['s1_targets'][0].update(extra='unknown'),

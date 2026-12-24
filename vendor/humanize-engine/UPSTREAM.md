@@ -1,8 +1,8 @@
 # Vendored Humanize Engine
 
 Source: https://github.com/himangga01/im-not-ai_fork
-Version: 2.4.8
-Commit: 382d899021b4fa0d46b84d184292519a2969eeec
+Version: 2.5.4
+Commit: 2b38e63cbb48ac23d2909bce6d8206e214f90b20
 
 The runtime is copied so the portal has no sibling-repository dependency.
 

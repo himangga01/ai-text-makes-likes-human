@@ -92,6 +92,10 @@ def decision(exit_code: int, attempt: int) -> str:
     return "rollback" if exit_code == 2 else "accept-with-warning"
 
 
+# The vendor's highest change-rate warning threshold (metrics_v2.SHORT_WARN, texts up to 150 characters).
+MAX_CHANGE_RATE_WARN = .55
+
+
 def warning_reasons(report: object, exit_code: int, stderr: str = "") -> dict:
     """Bounded evidence, never gate policy. Unknown/missing axes fail closed.
 
@@ -169,9 +173,10 @@ def warning_reasons(report: object, exit_code: int, stderr: str = "") -> dict:
         rate = report["change_rate"]["rate"]
         if not ratio(rate):
             return unknown
-        # Use verdict as well as rounded rate; a rounded boundary must never
-        # promote a candidate. Thresholds and upstream gate remain unchanged.
-        if rate >= .3 or report["change_rate"]["verdict"] != "OK":
+        # The vendor verdict decides: it uses the unrounded rate and, since engine 2.5.3, a warning threshold
+        # that depends on the source length (30%, up to 55% for short texts; metrics_v2.change_rate_thresholds).
+        # "OK" at or above the highest threshold is inconsistent and never promotes a candidate.
+        if rate >= MAX_CHANGE_RATE_WARN or report["change_rate"]["verdict"] != "OK":
             reasons.append("P0_CHANGE_RATE")
         targets = report["s1_targets"]
         metrics = {"comma_inclusion_rate", "comma_usage_rate", "ending_comma_rate",

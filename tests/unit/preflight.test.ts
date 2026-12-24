@@ -7,7 +7,7 @@ import { exited, FakeCommandRunner } from "../helpers/fake-command-runner.js";
 
 const config = loadConfig({}, process.cwd());
 const engineVersion =
-  "version=2.4.8\ncommit=382d899021b4fa0d46b84d184292519a2969eeec\n";
+  "version=2.5.4\ncommit=2b38e63cbb48ac23d2909bce6d8206e214f90b20\n";
 const sejongVersion = "id=super-sejong\nversion=2.0.0\nschema=1\n";
 // The engine switch is read from the environment, so every call names it instead of inheriting the shell's.
 const legacyEnv: NodeJS.ProcessEnv = {};
@@ -39,7 +39,7 @@ describe("runPreflight", () => {
       ready: true,
       pythonVersion: "3.14.7",
       codexVersion: "0.149.0",
-      humanizeVersion: "2.4.8"
+      humanizeVersion: "2.5.4"
     });
   });
 
@@ -88,13 +88,13 @@ describe("runPreflight", () => {
 });
 
 describe("runPreflight with the legacy engine (SUPER_SEJONG_ENGINE unset)", () => {
-  it("still requires the vendor engine 2.4.8 and rejects any other version before running anything", async () => {
+  it("still requires the vendor engine 2.5.4 and rejects any other version before running anything", async () => {
     for (const text of ["version=2.4.7\n", "version=2.4.9\n", "version=3.0.0\n"]) {
       const runner = new FakeCommandRunner([]);
       expect(await runPreflight(config, runner, text, legacyEnv)).toMatchObject({
         ready: false,
         errorCode: "ENGINE_UNAVAILABLE",
-        message: "Humanize 엔진 2.4.8이 필요합니다."
+        message: "Humanize 엔진 2.5.4이 필요합니다."
       });
       expect(runner.calls).toEqual([]);
     }
@@ -109,7 +109,7 @@ describe("runPreflight with the legacy engine (SUPER_SEJONG_ENGINE unset)", () =
     const runner = new FakeCommandRunner([]);
     const report = await runPreflight(config, runner, sejongVersion, legacyEnv);
 
-    expect(report).toMatchObject({ ready: false, message: "Humanize 엔진 2.4.8이 필요합니다." });
+    expect(report).toMatchObject({ ready: false, message: "Humanize 엔진 2.5.4이 필요합니다." });
     expect(runner.calls).toEqual([]);
   });
 
@@ -122,7 +122,7 @@ describe("runPreflight with the legacy engine (SUPER_SEJONG_ENGINE unset)", () =
   it("treats an unknown switch value as legacy", async () => {
     for (const value of ["", "v3", "v2.0", "super-sejong", "1"]) {
       const report = await runPreflight(config, readyRunner(), engineVersion, { SUPER_SEJONG_ENGINE: value });
-      expect(report).toMatchObject({ ready: true, humanizeVersion: "2.4.8" });
+      expect(report).toMatchObject({ ready: true, humanizeVersion: "2.5.4" });
     }
   });
 });
@@ -225,7 +225,7 @@ describe("runPreflight with SUPER_SEJONG_ENGINE=v2", () => {
     expect(await runPreflight(config, new FakeCommandRunner([]), engineVersion)).toMatchObject({ ready: false });
 
     vi.stubEnv("SUPER_SEJONG_ENGINE", "legacy");
-    expect(await runPreflight(config, readyRunner(), engineVersion)).toMatchObject({ ready: true, humanizeVersion: "2.4.8" });
+    expect(await runPreflight(config, readyRunner(), engineVersion)).toMatchObject({ ready: true, humanizeVersion: "2.5.4" });
   });
 });
 
@@ -242,7 +242,7 @@ describe("engineVersionPath and the repository's own version files", () => {
 
     expect(await runPreflight(config, readyRunner(), legacyText, legacyEnv)).toMatchObject({
       ready: true,
-      humanizeVersion: "2.4.8"
+      humanizeVersion: "2.5.4"
     });
     expect(await runPreflight(config, readyRunner(), v2Text, v2Env)).toMatchObject({
       ready: true,

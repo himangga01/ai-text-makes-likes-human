@@ -1,8 +1,8 @@
 """Remove the connective-ending commas a rewrite injected, never the writer's own.
 
-The vendored stripper (strip_injected_commas.py) treats every sentence that differs from the source in any way as
-new and removes all of its connective-ending commas, so a one-word edit also deleted the commas the writer had put
-there. Here each rewritten sentence is aligned with its most similar source sentence: a comma that the aligned
+The vendored stripper (strip_injected_commas.py) keeps a writer's comma only while the word before it is unchanged
+(engine 2.5.4, commit 2b38e63; earlier versions removed every comma of an edited sentence), so editing that word
+("좋았지만," → "맑았지만,") still deletes the comma. Here each rewritten sentence is aligned with its most similar source sentence: a comma that the aligned
 source sentence already had is kept, and only commas the rewrite added are removed. A sentence with no similar
 source sentence is still treated as new. Quotation and noun-list exceptions come from the vendored module.
 

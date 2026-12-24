@@ -31,12 +31,12 @@ const required = [
 ];
 
 describe("vendored humanize engine", () => {
-  it("contains the pinned v2.4.8 runtime", async () => {
+  it("contains the pinned v2.5.4 runtime", async () => {
     await Promise.all(required.map(file => stat(path.join(root, file))));
     const version = await readFile(path.join(root, "ENGINE_VERSION"), "utf8");
 
     expect(version).toBe(
-      "version=2.4.8\ncommit=382d899021b4fa0d46b84d184292519a2969eeec\n"
+      "version=2.5.4\ncommit=2b38e63cbb48ac23d2909bce6d8206e214f90b20\n"
     );
   });
 });
