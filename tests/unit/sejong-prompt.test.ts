@@ -37,6 +37,44 @@ function twoRequestPlan(): Plan {
   return valid(plan);
 }
 
+describe('the owner\'s rules against the voice lock', () => {
+  /** The blog plan with one request of an owner's rule on `phrase` of S1. */
+  const withRule = (rule: string, phrase: string, tier: 'FIX' | 'SUGGEST' = 'FIX'): Plan => {
+    const plan = blogPlan(), start = BLOG_SOURCE.indexOf(phrase);
+    plan.findings.push({ id: 'F3', rule, tier, action: 'request', sentence: 'S1', start, end: start + phrase.length, fix: null });
+    plan.sentences[0]!.findings.push('F3');
+    plan.requests.push({ id: 'R2', sentence: 'S1', rules: [rule], tier, allowSplit: false, guides: ['글쓴이 규칙 안내'] });
+    plan.stats.findingsByTier = { FIX: tier === 'FIX' ? 3 : 2, SUGGEST: tier === 'FIX' ? 0 : 1, LEAVE: 0 };
+    return valid(plan);
+  };
+  const promptOf = (plan: Plan): string => buildSejongPrompt({ plan, source: BLOG_SOURCE, nonce: NONCE, attempt: 1 });
+
+  it('lifts the last word for a banned or plain verb that ends the sentence, and keeps its level on the voice sheet', () => {
+    for (const rule of ['USER-BAN', 'RPT-VERB']) {
+      const prompt = promptOf(withRule(rule, '정리합니다'));
+      expect(prompt).toContain('마지막 어절을 바꾸는 요청: R2.');
+      expect(prompt).toContain('생략하지 않고 모두 답할 요청: R2.');
+      expect(prompt).toMatch(/^S1 합쇼체·평서$/mu);
+    }
+  });
+
+  it('names the phrase to leave out, and asks for an answer only when the rule is certain', () => {
+    const spoken = promptOf(withRule('RPT-SPOKEN', '오늘은'));
+    expect(spoken).toContain('말을 빼는 요청: R2 「오늘은」.');
+    expect(spoken).toContain('생략하지 않고 모두 답할 요청: R2.');
+    expect(spoken).toContain('「정리합니다.」');
+    expect(promptOf(withRule('RPT-FIRST', '오늘은', 'SUGGEST'))).not.toContain('생략하지 않고 모두 답할 요청');
+  });
+
+  it('keeps the whole lock for a banned word inside the sentence and for a job without rules', () => {
+    for (const plan of [withRule('USER-BAN', '세미나'), blogPlan()]) {
+      const prompt = promptOf(plan);
+      expect(prompt).not.toContain('[말투 잠금 예외]');
+      expect(prompt).not.toMatch(/^S1 합쇼체·평서$/mu);
+    }
+  });
+});
+
 describe('buildSejongPrompt, attempt 1', () => {
   const prompt = buildSejongPrompt({ plan: blogPlan(), source: BLOG_SOURCE, nonce: NONCE, attempt: 1 });
 

@@ -153,6 +153,17 @@ class T3Exclusions(unittest.TestCase):
         [roseo] = [f for f in findings("인간으로써 부끄럽다.") if f.rule == "SSJ-N06"]
         self.assertEqual(roseo.fix, "인간으로서")
 
+    def test_roseo_knows_the_people_of_contracts_and_safety_documents(self):
+        for noun, fixed in (("대리인", "대리인으로서"), ("연대보증인", "보증인으로서"), ("발주자", "발주자로서"), ("관계수급인", "수급인으로서"),
+                            ("근로자", "근로자로서"), ("안전관리자", "관리자로서"), ("사업주", "사업주로서"), ("위원장", "위원장으로서")):
+            source = f"{noun}{'으' if noun[-1] in '인장' else ''}로써 책임을 진다."
+            with self.subTest(source=source):
+                self.assertEqual([f.fix for f in findings(source) if f.rule == "SSJ-N06"], [fixed])
+        for source in ("갑은 승인으로써 계약을 확정한다.", "서명날인으로써 효력이 생긴다.", "확인으로써 갈음한다.", "투자로써 해결한다.",
+                       "문자로써 통지한다.", "대리인으로서 서명한다."):
+            with self.subTest(source=source):
+                self.assertNotIn("SSJ-N06", rules(source))
+
     def test_a01_success_needs_a_reason_ending(self):
         self.assertTrue(D.request_fixed("SSJ-A01", "왜냐하면 처벌이 무서워서 안 할 수도 있기 때문이다."))
         self.assertFalse(D.request_fixed("SSJ-A01", "처벌이 무서워서 안 할 수도 있다."))

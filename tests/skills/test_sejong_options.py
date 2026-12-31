@@ -143,6 +143,14 @@ class SpellingOnly(unittest.TestCase):
             out = decided(wrong, reply(S1=right), range="spelling")
             self.assertEqual(out.text, right, codes(out))
 
+    def test_a_corrected_prohibition_is_no_changed_legal_word(self):
+        source = "을은 대리인으로써 처리가 안되서 계약을 미룬다."
+        for right in ("을은 대리인으로서 처리가 안돼서 계약을 미룬다.", "을은 대리인으로서 처리가 안 돼서 계약을 미룬다."):
+            for fields in ({"contract": "private"}, {"range": "spelling"}):
+                out = decided(source, reply(R1=right), **fields)
+                self.assertEqual(out.text, right, codes(out))
+        self.assertEqual(TM.contract_changed("이 조건은 안 된다.", "이 조건은 된다."), ["PROHIBIT"])
+
     def test_other_wording_is_refused(self):
         for text, other in (("갑은 대금을 지급한다.", "을은 대금을 지급한다."), ("담당자가 결과를 사용한다.", "담당자가 결과를 쓴다."),
                             ("담당자가 결과를 다시 확인한다.", "담당자가 결과를 확인한다."), ("계약을 해지한다.", "계약을 해제한다."),

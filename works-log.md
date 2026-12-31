@@ -1,5 +1,39 @@
 # Works Log
 
+## 2026-12-31 — Deployed main 64f9d10 (kind of text, range, ending, report wording) and fixed three rule faults found live
+
+**Request:** update the live portal to `64f9d10`, check it, and run five conversions with invented texts. The request first said to leave code alone; during the work the owner changed that to "너가 테스트 해보고, 직접 고쳐 그냥". Commit and push were approved the same day after the report.
+
+**Incoming.** Four commits, `5ca5c96..64f9d10`, 38 files. `package.json` and the lock file are unchanged, and so are the three files with personal lines. Rollback point: `5ca5c96` (not needed).
+
+**Deployment.**
+- 18:50:16: `64f9d10`, PID 66027 → 44182. 19:04: first fix, → 54797. 19:14: other two fixes, → 59865.
+- Each time 0 active and 0 queued jobs and no open connection before the change and before the restart. Before the pull, no file under `runtime/jobs` had changed since 13:58 (Office jobs and uploads do not show in the counts).
+- Each time `npm run build`, `build-skill-bridge.mjs`, restart with `SUPER_SEJONG_V2_SHADOW=1`, exit 0.
+
+**Faults found with live models, and the fixes (committed together with this entry; live since 19:14):**
+1. *Codex left report verbs and banned last words alone.* `적습니다` and `뺀다` stayed in 5 Codex runs of 5 (Claude replaced them in 2 of 2), and the README's own example `적습니다 → 기재합니다` stayed too. File input was not the cause.
+   - Cause: the fixed contract locks the last word, 저/저희 and words such as 사실, and calls leaving a request out normal. Only a chosen ending lifted that lock.
+   - Fix (`src/engine/sejong/prompt.ts`): a section names the requests whose rule (`USER-BAN`, `RPT-*`) replaces the last word or drops a phrase, and the voice sheet no longer prints that word. Speech level and tense stay locked. Jobs without rules get the same prompt as before.
+   - After: 15 of 15 conversions with report rules or a banned last word came out right on the trial portal, with both models. 사실, 결론부터 말씀드리면 and 저희는 now go as well.
+2. *`대리인으로써` stayed in a contract in 2 Codex runs of 8.* SSJ-N06 knows a closed list of role nouns without 대리인, so the fix depended on the open review.
+   - Fix (`diagnose.py`): 40 nouns for people in contracts and safety documents, one by one, because 승인으로써 and 투자로써 are right. After: 8 of 8.
+3. *A contract sentence with `안되서` lost its other corrections.* The contract lock counted 안 되 as a prohibition but not 안 돼 or 안 됐, so the corrected spelling looked like a changed legal word.
+   - Fix (`terms.py`): both spellings share the mark.
+
+**A mistake of mine, caught by a test:** the first version of fix 1 searched all findings for every request. The 100,000-character prompt test went from about 15 ms to 2.6 s and failed. Findings are now grouped by sentence once.
+
+**Tests.** Before the pull, on a separate copy: build, 56 related vitest tests, 86 Python tests; right after it the full suites of `64f9d10`: 989 vitest, 864 Python. After fix 1: typecheck clean, all 992 vitest tests passed. After all fixes: 866 Python tests and 75 related vitest tests; `rules.spec.ts` 3 of 3 (run before fixes 2 and 3). New: 3 vitest and 2 Python tests. `test_sejong_diagnose_wp8b.py` fails when it is run alone (an import that another module sets up); it passes with the engine path set. Not changed.
+
+**Final checks on the live portal (PID 59865):**
+- health ready, `rulesAvailable: true`, recording mode on, `127.0.0.1` only, error log 0 bytes, login protection the same as before, no document text in the log. 25 conversions since the update, 0 failed.
+- The page shows the three lists, with '안전보건 문서' among the kinds. A freshly started MCP server lists `safety` in `documentType`.
+- The five requested conversions pass: web/Claude/safety, MCP/Codex/report with ~함, local contract (twice), a TXT file saved as a new file with the source unchanged, and one without rules on the default engine with shadow recording.
+
+**Open:**
+- When the model corrects `안되서` to `안 돼서` with a space, the default engine's preservation check refuses the sentence and the source stays (seen once, Claude). Loosening that check is the owner's decision.
+- RPT-VERB needs an object with 을/를, so `부품은 새것으로 바꿉니다` is neither asked for nor listed.
+
 ## 2026-12-31 — Deployed main 61c1ab9 (words to keep, banned words, contract word lock)
 
 **Request:** confirm nothing is running, pull main, build, build the skill bridge, restart in recording mode, then check that the web page shows the '지킬 낱말과 금지어' box.

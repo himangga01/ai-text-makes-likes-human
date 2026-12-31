@@ -7,7 +7,7 @@
  */
 import { createHash } from 'node:crypto';
 import {
-  isSejongCode, type Plan, type PlanParagraph, type PlanRequest, type PlanSentence, type ProtectedSpan, type RetryRequest,
+  isSejongCode, type Plan, type PlanFinding, type PlanParagraph, type PlanRequest, type PlanSentence, type ProtectedSpan, type RetryRequest,
   type SejongViolation
 } from './types.js';
 
@@ -121,6 +121,8 @@ class PlanView {
   private readonly cp: Uint32Array;
   /** Protected spans per sentence index, bucketed once: O(spans · log sentences). */
   private readonly spans = new Map<number, ProtectedSpan[]>();
+  /** Requested findings of the owner's rules (USER-BAN, RPT-*) per sentence id, bucketed once. */
+  readonly own = new Map<string, PlanFinding[]>();
 
   constructor(readonly plan: Plan, readonly source: string) {
     this.cp = codePointIndex(source);
@@ -136,6 +138,12 @@ class PlanView {
       if (previous && previous.end > sentence.start) throw new Error(`Plan sentences overlap at ${sentence.id}`);
       this.byId.set(sentence.id, index);
     });
+    for (const finding of plan.findings) {
+      if (finding.action !== 'request' || !(finding.rule === 'USER-BAN' || finding.rule.startsWith('RPT-'))) continue;
+      const bucket = this.own.get(finding.sentence);
+      if (bucket) bucket.push(finding);
+      else this.own.set(finding.sentence, [finding]);
+    }
     const sentences = plan.sentences;
     for (const span of plan.protected) {
       let low = 0, high = sentences.length;
@@ -152,7 +160,7 @@ class PlanView {
     }
   }
 
-  private slice(start: number, end: number): string {
+  slice(start: number, end: number): string {
     return this.source.slice(this.cp[start], this.cp[end]);
   }
 
@@ -180,8 +188,24 @@ class PlanView {
   }
 }
 
-/** One voice-sheet line, T2 §5 format: `S7 해요체·명령·시 「확인하세요」 keep:[~]`. */
-export function voiceSheetLine(sentence: PlanSentence, keep: string[] = []): string {
+/** Findings whose words the owner's rules ask to leave out although the voice lock names such words. */
+const LEFT_OUT = ['RPT-SPOKEN', 'RPT-OPENER', 'RPT-FIRST'];
+
+/** What the owner's rules (USER-BAN, RPT-*) ask a request to change although the contract locks it: the last word, and
+ * phrases to leave out. check.py lifts the same locks for these requests. */
+function licenceOf(view: PlanView, request: PlanRequest | null): { lastWord: boolean; leftOut: string[] } {
+  const own = (request && view.own.get(request.sentence) || []).filter(finding => request!.rules.includes(finding.rule));
+  if (!own.length) return { lastWord: false, leftOut: [] };
+  const { end } = view.plan.sentences[view.byId.get(request!.sentence)!]!;
+  return {
+    lastWord: own.some(finding => !LEFT_OUT.includes(finding.rule) && !/\s/u.test(view.slice(finding.end, end).trim())),
+    leftOut: unique(own.filter(finding => LEFT_OUT.includes(finding.rule)).map(finding => view.slice(finding.start, finding.end)))
+  };
+}
+
+/** One voice-sheet line, T2 §5 format: `S7 해요체·명령·시 「확인하세요」 keep:[~]`. Without `lastWord` the line leaves out
+ * the final word, for a request that replaces it. */
+export function voiceSheetLine(sentence: PlanSentence, keep: string[] = [], lastWord = true): string {
   const voice = sentence.voice;
   const marks = [LEVEL[voice.level] ?? voice.level, MOOD[voice.mood] ?? voice.mood];
   // Every -시- is locked (DESIGN 9.2a item 3), not only the one on the final predicate.
@@ -189,7 +213,7 @@ export function voiceSheetLine(sentence: PlanSentence, keep: string[] = []): str
   else if (voice.siCount === 1 || voice.honSi) marks.push('시');
   if (voice.humble) marks.push('겸양');
   const tokens = keep.length ? ` keep:[${keep.join(', ')}]` : '';
-  return `${sentence.id} ${marks.join('·')} 「${voice.final}」${tokens}`;
+  return `${sentence.id} ${marks.join('·')}${lastWord ? ` 「${voice.final}」` : ''}${tokens}`;
 }
 
 /** "로" after a vowel or ㄹ, "으로" after any other final consonant. */
@@ -343,7 +367,7 @@ export function buildSejongPrompt(input: SejongPromptInput): string {
     });
   if (!items.length && !review) throw new Error('Plan needs no model call');
 
-  const views = items.map(item => ({ item, ...view.view(item.sentence) }));
+  const views = items.map(item => ({ item, ...view.view(item.sentence), licence: licenceOf(view, item.request) }));
   const requests = views.map(({ item, index, text, frozen }) => {
     const neighbours = { prev: clip(view.text(index - 1)), next: clip(view.text(index + 1)) };
     const allowSplit = item.request?.allowSplit ?? false;
@@ -365,8 +389,19 @@ ${items.map(item => `${item.id} 이전 답: ${item.violations.map(violationKo).j
   if (ending.length) {
     sections.push(`[끝맺음] 다음 요청은 글쓴이가 끝맺음을 바꾸기로 한 문장이다: ${ending.map(v => v.item.id).join(', ')}. 이 문장에는 말투 잠금의 '마지막 어절' 규칙을 적용하지 않고, 아래에 적힌 끝맺음으로 마지막 서술어를 바꾼다. 나머지 계약은 그대로 지킨다. 이 요청은 생략하지 않고 모두 답한다.\n${unique(ending.flatMap(v => v.item.request!.guides.filter(guide => guide.startsWith('글쓴이가 고른 끝맺음')))).join('\n')}`);
   }
+  // The owner's rules name words the contract locks. Without these lines a careful writer keeps the lock and leaves the
+  // request out (2026-12-31: Codex left out 적습니다 -> 기재합니다 in five runs of five).
+  const finals = locked.filter(v => v.licence.lastWord), leaving = views.filter(v => v.licence.leftOut.length);
+  if (finals.length || leaving.length) {
+    const must = [...new Set([...finals, ...leaving])].filter(v => v.item.request!.tier === 'FIX').map(v => v.item.id);
+    sections.push([`[말투 잠금 예외] 아래 요청은 글쓴이가 정한 규칙이다. 여기 적힌 말에는 말투 잠금을 적용하지 않는다. 문장 유형, 말투 등급(합니다체·한다체·해요체·명사형), 시제와 나머지 계약은 그대로 지킨다.`,
+      finals.length && `- 마지막 어절을 바꾸는 요청: ${finals.map(v => v.item.id).join(', ')}. guides에 적힌 대로 마지막 서술어를 다른 낱말로 바꾸고 말투 등급은 [말투 시트]대로 끝낸다.`,
+      leaving.length && `- 말을 빼는 요청: ${leaving.map(v => `${v.item.id} ${v.licence.leftOut.map(phrase => `「${phrase}」`).join(' ')}`).join(', ')}. 담화 표지나 저/저희·드리다가 들어 있어도 뺀다.`,
+      attempt === 1 && must.length && `- 생략하지 않고 모두 답할 요청: ${must.join(', ')}.`].filter(Boolean).join('\n'));
+  }
   if (locked.length) {
-    sections.push(`[말투 시트] 요청 문장의 원문 말투. 고친 문장도 이 말투로 끝낸다.\n${locked.map(v => voiceSheetLine(v.sentence, v.keep)).join('\n')}`);
+    sections.push(`[말투 시트] 요청 문장의 원문 말투. 고친 문장도 이 말투로 끝낸다.\n${locked.map(v => voiceSheetLine(v.sentence,
+      v.keep.filter(token => !v.licence.leftOut.some(phrase => phrase.includes(token))), !v.licence.lastWord)).join('\n')}`);
   }
   // Context only, never a decision input (OD 1); left out of the retry, which carries no extra hints.
   if (attempt === 1 && plan.profile.line.trim()) {
