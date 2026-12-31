@@ -223,7 +223,8 @@ class Rules(_Json):
     strict: bool = True                                 # also act on the default engine's preservation check
     range: Optional[str] = None                         # spelling: corrections of spelling and spacing only
     ending: Optional[str] = None                        # nominal | haera | hapsyo | haeyo: the ending statements take
-    _OMIT_NONE: ClassVar[Tuple[str, ...]] = ("contract", "range", "ending")
+    document_type: Optional[str] = None                 # report | safety | blog | notice | promotion
+    _OMIT_NONE: ClassVar[Tuple[str, ...]] = ("contract", "range", "ending", "document_type")
 
 
 @dataclass

@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from . import protect as P
+from . import report_rules as R
 from . import text as T
 from .types import Document, Finding, Options, Span, Unit
 
@@ -49,6 +50,7 @@ NUMERIC_KINDS = frozenset(("number", "money", "date", "phone"))
 # Genres of 3.3. general = direct text without a declared genre: only rules valid in every genre.
 ESSAY_REPORT = ("essay", "report")
 TRANSLATIONESE = ("essay", "report", "document")
+REPORT = ("report",)                         # the owner's rules for reports (report_rules.py)
 
 Hit = Tuple[int, int, Optional[str]]        # (start, end, fix) relative to the scanned text
 
@@ -832,6 +834,19 @@ _RULE_LIST: Tuple[Rule, ...] = (
     _r("BOILERPLATE_ANNOUNCE", "SUGGEST", "request", ESSAY_REPORT, _rx(_BOILER, guard=_boiler_guard)),
     _r("NAGAYA_CLOSING", "SUGGEST", "request", ESSAY_REPORT, _rx(_NAGAYA, guard=_nagaya_guard)),
     _r("SENT_INITIAL_INEUN", "SUGGEST", "request", ESSAY_REPORT, _initial(_INEUN)),
+    # the owner's rules for reports: FIX at every strength for closed lists, SUGGEST where the sentence decides
+    _r("RPT-VERB", "FIX", "request", REPORT, R.plain_verb),
+    _r("RPT-SPOKEN", "FIX", "request", REPORT, R.spoken_words),
+    _r("RPT-OPENER", "FIX", "request", REPORT, R.opener),
+    _r("RPT-STOP", "FIX", "deterministic", REPORT, R.noun_stop, scope="document"),
+    _r("RPT-FIRST", "SUGGEST", "request", REPORT, R.first_person),
+    _r("RPT-GEOT", "SUGGEST", "request", REPORT, R.geot_ending),
+    _r("RPT-THROUGH", "SUGGEST", "request", REPORT, R.through),
+    _r("RPT-ABOUT", "SUGGEST", "request", REPORT, R.about),
+    _r("RPT-PERFORM", "SUGGEST", "request", REPORT, R.perform),
+    _r("RPT-STOCK", "SUGGEST", "request", REPORT, R.stock),
+    _r("RPT-DASH", "SUGGEST", "request", REPORT, R.dash),
+    _r("RPT-RUN", "SUGGEST", "request", REPORT, R.same_verb_run, scope="document"),
     # LEAVE everywhere (report only)
     _r("CTA-SILGE", "LEAVE", "report", ALL, _rx(_SILGE.pattern)),
     _r("ENDING_MONOTONY", "LEAVE", "report", ALL, _ending_monotony, scope="document"),
@@ -899,8 +914,9 @@ def _skipped_units(doc: Document) -> List[Unit]:
 def raw_hits(doc: Document, spans: Sequence[Span], rule_ids: Optional[Iterable[str]] = None,
              genre: str = "general") -> List[Tuple[str, int, int, Optional[str]]]:
     """(rule, start, end, fix) for every detector hit, document offsets, before tier gating. A rule's
-    detection never depends on the genre (only CLR-LONG's threshold does, inside clarity.long_review)."""
-    wanted = list(RULES) if rule_ids is None else list(rule_ids)
+    detection never depends on the genre (only CLR-LONG's threshold does, inside clarity.long_review); the
+    report rules (REPORT) run in a report only, unless `rule_ids` names them."""
+    wanted = [r for r, rule in RULES.items() if rule.genres != REPORT or genre in REPORT] if rule_ids is None else list(rule_ids)
     masked = masked_text(doc.text, spans)
     skipped = _skipped_units(doc)
     if skipped:                                   # blank them so paragraph-scope rules skip them too

@@ -183,7 +183,7 @@ class WrittenAmounts(unittest.TestCase):
 
 
 def plan(text, strength="normal", **fields):
-    return PL.build_plan(text, options=Options("text-file", strength, "report"), flags=FLAGS, rules=rules(**fields))
+    return PL.build_plan(text, options=Options("text-file", strength, "general"), flags=FLAGS, rules=rules(**fields))
 
 
 def reply(**texts):
@@ -194,7 +194,7 @@ class PlanWithTerms(unittest.TestCase):
     TEXT = "본사는 결과를 표에 적습니다. 실험을 통해 원인을 찾았습니다."
 
     def test_no_rules_leaves_the_plan_as_it_was(self):
-        before = PL.build_plan(self.TEXT, options=Options("text-file", "normal", "report"), flags=FLAGS)
+        before = PL.build_plan(self.TEXT, options=Options("text-file", "normal", "general"), flags=FLAGS)
         self.assertEqual(plan(self.TEXT).to_json(), before.to_json())
         self.assertNotIn("rules", before.to_json())
 

@@ -29,6 +29,7 @@ from typing import Dict, List, Optional, Sequence, Set
 from . import commas as K
 from . import config as C
 from . import josa as J
+from . import report_rules as R
 from . import terms as TM
 from . import norms as N
 from . import voice_gate as VG
@@ -46,7 +47,8 @@ class RepairResult:
 
 
 def repair_sentence(plan: Plan, src_text: str, kind: str, text: str, unit, *,
-                    flags: C.Flags, new_ending: bool = False) -> (str, List[str], Dict[str, int]):
+                    flags: C.Flags, new_ending: bool = False, licensed: Sequence[str] = (),
+                    no_stop: bool = False) -> (str, List[str], Dict[str, int]):
     """Repair one edited sentence; returns (text, actions, counts)."""
     actions: List[str] = []
     counts = {key: 0 for key in COUNT_KEYS}
@@ -57,9 +59,12 @@ def repair_sentence(plan: Plan, src_text: str, kind: str, text: str, unit, *,
             text = fixed
             actions.append("norm_fix")
             counts["normFixes"] = len(applied)
+    if no_stop and text != src_text and text.endswith("."):          # RPT-STOP took the full stop off this line already
+        text = text[:-1]
     # A sentence asked to take the owner's ending keeps the writer's: grafting would put the old one back.
     if text != src_text and not new_ending and C.family_mode(flags, "voice") != "off":
-        violations = VG.blocking(VG.compare_texts(src_text, text, kind=kind, fix_colloquial=options.fix_colloquial))
+        violations = [v for v in VG.blocking(VG.compare_texts(src_text, text, kind=kind, fix_colloquial=options.fix_colloquial))
+                      if v.code not in licensed]
         if violations:
             repaired, done = VR.repair_pair(unit, text, violations, fix_colloquial=options.fix_colloquial)
             if VR.REVERT not in done and repaired != text:
@@ -93,10 +98,14 @@ def repair_candidate(plan: Plan, doc: Document, texts: Sequence[str], edited: Se
     flags = flags if flags is not None else C.Flags.from_env()
     result = RepairResult(texts=list(texts))
     endings = {r.sentence for r in plan.requests if TM.ENDING_RULE in r.rules}
+    dropping = {r.sentence: [code for rule in r.rules for code in R.LICENSED.get(rule, ())] for r in plan.requests}
+    stops = {f.id for f in plan.findings if f.rule == "RPT-STOP" and f.action == "deterministic"}
+    stopless = {f.sentence for f in plan.deterministic if f.finding in stops}
     for index in sorted(edited):
         unit = doc.units[index]
         text, actions, counts = repair_sentence(plan, unit.text, unit.kind, texts[index], unit, flags=flags,
-                                                new_ending=unit.id in endings)
+                                                new_ending=unit.id in endings, licensed=dropping.get(unit.id, ()),
+                                                no_stop=unit.id in stopless)
         result.texts[index] = text
         if actions:
             result.repairs[index] = actions

@@ -186,7 +186,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
         rules = terms.parse(io.read_json(args.rules)) if args.rules else None
         report = verify.verify_document(Path(args.before), Path(args.after),
                                         context=Path(args.context) if args.context else None, attempt=args.attempt,
-                                        mode=args.mode, level=terms.ENDINGS.get(rules.ending) if rules else None)
+                                        mode=args.mode, level=terms.ENDINGS.get(rules.ending) if rules else None,
+                                        report=bool(rules and rules.document_type in terms.REPORTS))
     except Exception as error:  # noqa: BLE001
         _fail("verify", error)
         report = _error_gate()

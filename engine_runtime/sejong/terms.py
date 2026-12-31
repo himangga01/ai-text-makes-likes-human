@@ -39,7 +39,8 @@ ENDING_RULE = "USER-ENDING"
 # The ending the owner may choose for statements, and its speech level (voice.py). "keep" is the source's own ending.
 ENDINGS = {"nominal": "NOMINAL", "haera": "HAERA", "hapsyo": "HAPSYO", "haeyo": "HAEYO"}
 RANGES = ("wording", "spelling")
-DOCUMENT_TYPES = ("report", "blog", "notice", "promotion")     # src/engine/rules.ts turns the kind into the genre
+DOCUMENT_TYPES = ("report", "safety", "blog", "notice", "promotion")     # src/engine/rules.ts turns the kind into the genre
+REPORTS = ("report", "safety")                    # the kinds with the owner's report rules (report_rules.py)
 _FIELDS = {"version", "keep", "ban", "contract", "strict", "documentType", "range", "ending"}
 
 
@@ -96,10 +97,11 @@ def parse(value: Any) -> Optional[Rules]:
     reach, ending = (None if reach == "wording" else reach), (None if ending == "keep" else ending)
     kind = value.get("documentType")
     if kind is not None and kind not in DOCUMENT_TYPES:
-        raise RulesError("documentType must be report, blog, notice or promotion")
+        raise RulesError("documentType must be report, safety, blog, notice or promotion")
     if not keep and not ban and contract is None and reach is None and ending is None and kind is None:
         return None
-    return Rules(keep=keep, ban=list(ban.values()), contract=contract, strict=strict, range=reach, ending=ending)
+    return Rules(keep=keep, ban=list(ban.values()), contract=contract, strict=strict, range=reach, ending=ending,
+                 document_type=kind)
 
 
 # --------------------------------------------------------------------------
@@ -125,6 +127,16 @@ def ending_wanted(unit: Any, ending: Optional[str]) -> bool:
     found = V.features(unit.text, unit.kind)
     return (found.sig.level in V.FINITE and found.sig.level != ENDINGS[ending] and found.sig.mood == "DECL"
             and not found.directive and not found.question)
+
+
+_NOUN_ENDING = re.compile(r"(보임|함|됨|임|음)(?=[\s.!)\]”\"'’]*\Z)")
+_AS_STATEMENT = {"보임": "보인다", "함": "하다", "됨": "된다", "임": "이다", "음": "다"}
+
+
+def as_statement(text: str) -> str:
+    """The sentence with its noun ending read as a plain one (필요함 -> 필요하다, 기대됨 -> 기대된다): the meaning check
+    knows need and expectation only in that form."""
+    return _NOUN_ENDING.sub(lambda m: _AS_STATEMENT[m.group(1)], text)
 
 
 # The five consonant families that spelling mixes up (께/게, 째/채, 겟/깃): each first consonant by its plain one.
@@ -188,6 +200,21 @@ def _ban_pattern(term: str) -> "re.Pattern":
     else:
         head = r"(?<![A-Za-z0-9])" if re.match(r"[A-Za-z0-9]", word) else r"(?<![가-힣])"
     return re.compile(head + _body(word))
+
+
+@lru_cache(maxsize=1)
+def safety_terms() -> Tuple[str, ...]:
+    """data/safety_terms.json: statutory words of occupational safety, with every middle dot a document may use."""
+    path = Path(__file__).resolve().parent / "data" / "safety_terms.json"
+    terms = [item["term"] for item in json.loads(path.read_text(encoding="utf-8"))["terms"]]
+    return tuple(dict.fromkeys(term.replace("ㆍ", dot) for term in terms for dot in "ㆍ·・"))
+
+
+def kept_words(rules: Optional[Rules]) -> Tuple[str, ...]:
+    """The words a job keeps as they are: the owner's, and the statutory ones of a safety document."""
+    if not rules:
+        return ()
+    return (*rules.keep, *safety_terms()) if rules.document_type == "safety" else tuple(rules.keep)
 
 
 def ban_hits(text: str, ban: Sequence[BanRule]) -> List[Tuple[int, int, BanRule]]:
@@ -279,6 +306,7 @@ def contract_changed(source: str, output: str, ban: Sequence[BanRule] = ()) -> L
 # what is left for the user
 # --------------------------------------------------------------------------
 MAX_LISTED, MAX_SENTENCE = 50, 200
+REPORT_LISTED = ("RPT-VERB", "RPT-SPOKEN", "RPT-OPENER")   # report wording asked for at every strength
 _HIDDEN = ("quote", "code", "url", "email", "term")      # text the lists never read
 
 
@@ -290,14 +318,15 @@ def _plain_pattern(term: str) -> "re.Pattern":
 
 def report(text: str, rules: Rules) -> dict:
     """What the user should see beside the delivered text: banned words that stay (left), names of the other contract
-    law (basis) and official plain wordings (plain, contracts only). Nothing listed here was changed. Each list holds at
+    law (basis), official plain wordings (plain, contracts only) and report wording that stays (style, reports only).
+    Nothing listed here was changed. Each list holds at
     most MAX_LISTED entries and its total."""
     from . import diagnose as D, protect as P, text as T          # late: protect imports this module
     doc = T.segment(text)
-    hidden = [s for s in P.protected_spans(doc, keep_words=rules.keep) if s.kind in _HIDDEN]
+    hidden = [s for s in P.protected_spans(doc, keep_words=kept_words(rules)) if s.kind in _HIDDEN]
     masked = D.masked_text(text, hidden)
-    if rules.keep:                                               # inside a heading the span above is the heading's
-        masked = _keep_pattern(tuple(rules.keep)).sub(lambda m: T.MASK_CHAR * len(m.group()), masked)
+    if kept_words(rules):                                        # inside a heading the span above is the heading's
+        masked = _keep_pattern(kept_words(rules)).sub(lambda m: T.MASK_CHAR * len(m.group()), masked)
     left, basis, plain, ending = [], [], [], []
     other = {"national": "local", "local": "national"}.get(rules.contract or "")
     for unit in doc.units:
@@ -314,6 +343,10 @@ def report(text: str, rules: Rules) -> dict:
         if rules.contract:
             hits = [(m.start(), item) for item in contract_data()["plain"] for m in _plain_pattern(item["term"]).finditer(body)]
             plain += [{"term": item["term"], "plain": item["plain"], "sentence": sentence} for _, item in sorted(hits, key=lambda h: h[0])]
+    style = [] if rules.document_type not in REPORTS or rules.range == "spelling" else [
+        {"term": text[start:end], "sentence": re.sub(r"\A(?:[#>\s]+|[-*+]\s+)+", "", T.unit_at(doc, start).text)[:MAX_SENTENCE]}
+        for _rule, start, end, _fix in sorted(D.raw_hits(doc, P.protected_spans(doc, keep_words=kept_words(rules)), REPORT_LISTED),
+                                              key=lambda hit: hit[1])]
     return {"left": left[:MAX_LISTED], "leftTotal": len(left), "basis": basis[:MAX_LISTED], "basisTotal": len(basis),
-            "plain": plain[:MAX_LISTED], "plainTotal": len(plain),
+            "plain": plain[:MAX_LISTED], "plainTotal": len(plain), "style": style[:MAX_LISTED], "styleTotal": len(style),
             "ending": ending[:MAX_LISTED], "endingTotal": len(ending)}

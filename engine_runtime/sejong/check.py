@@ -49,6 +49,7 @@ from . import diagnose as D
 from . import floor as F
 from . import plan as PL
 from . import repair as RP
+from . import report_rules as R
 from . import terms as TM
 from . import verify as VF
 from . import voice as V
@@ -127,6 +128,12 @@ class _State:
         request = self.request_at.get(self.doc.units[k].id)
         return bool(request and TM.ENDING_RULE in request.rules and _request_fixed(TM.ENDING_RULE, text, "", self.plan.rules))
 
+    def dropped_words(self, k: int, text: str) -> Set[str]:
+        """The voice locks a report request lifts for this sentence, once the word it asked to drop is gone."""
+        request = self.request_at.get(self.doc.units[k].id)
+        return {code for rule in (request.rules if request else ()) if rule in R.LICENSED and D.request_fixed(rule, text)
+                for code in R.LICENSED[rule]}
+
     def term_violations(self, cand: AP.Candidate) -> List[Violation]:
         """What the owner's terms add to the families: a banned word the rewrite brought in, a changed legal word of a
         contract, and a sentence the caller's own check objected to. (A lost kept word is the floor's
@@ -164,8 +171,12 @@ class _State:
                 licensed[k] = self.licensed_meaning(k, cand.text[a:b])
         found = [v for v in found if not (v.code in LICENSED_BY_POLARITY_RULES and licensed.get(self.index.get(v.sentence or "")))]
         if self.plan.rules and self.plan.rules.ending:
-            taken = {u.id for k, u in enumerate(self.doc.units) if self.new_ending(k, cand.text[slice(*cand.spans[k])])}
-            found = [v for v in found if not (v.code in VF.LICENSED_BY_ENDING and v.sentence in taken)]
+            texts = {u.id: cand.text[slice(*cand.spans[k])] for k, u in enumerate(self.doc.units)}
+            found = VF.judge_endings(found, {u.id: (self.src[k], texts[u.id]) for k, u in enumerate(self.doc.units)
+                                             if self.new_ending(k, texts[u.id])})
+        if any(rule in R.LICENSED for request in self.plan.requests for rule in request.rules):
+            lifted = {(u.id, code) for k, u in enumerate(self.doc.units) for code in self.dropped_words(k, cand.text[slice(*cand.spans[k])])}
+            found = [v for v in found if (v.sentence, v.code) not in lifted]
         found.extend(self.term_violations(cand))
         enforced, shadow = VF.classify(self.flags, found)
         per: Dict[int, List[Violation]] = {}

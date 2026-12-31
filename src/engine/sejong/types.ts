@@ -185,7 +185,8 @@ export interface Plan {
   paragraphs?: PlanParagraph[];
   /** The owner's terms, when the job has any (engine_runtime/sejong/terms.py). */
   rules?: { keep: string[]; ban: Array<{ term: string; use?: string }>; contract?: 'national' | 'local' | 'private'; strict: boolean;
-    range?: 'spelling'; ending?: 'nominal' | 'haera' | 'hapsyo' | 'haeyo' };
+    range?: 'spelling'; ending?: 'nominal' | 'haera' | 'hapsyo' | 'haeyo';
+    documentType?: 'report' | 'safety' | 'blog' | 'notice' | 'promotion' };
 }
 
 /* ---------- check report (sejong-check/1) ---------- */

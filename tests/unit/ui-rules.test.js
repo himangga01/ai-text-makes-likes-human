@@ -32,5 +32,7 @@ describe('rules report', () => {
     expect(sections[0].items).toEqual([{ words: '솔루션 → 해결책', sentence: '솔루션을 고른다.' }, { words: '가정', sentence: '가정한다.' }]);
     expect(sections[0].rest).toBe(5);
     expect(sections[1].rest).toBe(0);
+    expect(reportSections({ ...empty, style: [{ term: '씁니다', sentence: '표에 씁니다.' }], styleTotal: 1 }))
+      .toEqual([{ title: '보고서 말투로 바꾸지 못한 말 1곳', rest: 0, items: [{ words: '씁니다', sentence: '표에 씁니다.' }] }]);
   });
 });

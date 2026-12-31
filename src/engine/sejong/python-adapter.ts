@@ -534,7 +534,8 @@ export function parseTermsReport(value: unknown): RulesFindings {
     left: entries('left', ['term', 'sentence'], ['use']), leftTotal: integer(root.leftTotal, 'terms report.leftTotal'),
     basis: entries('basis', ['term', 'expected', 'sentence']), basisTotal: integer(root.basisTotal, 'terms report.basisTotal'),
     plain: entries('plain', ['term', 'plain', 'sentence']), plainTotal: integer(root.plainTotal, 'terms report.plainTotal'),
-    ending: entries('ending', ['sentence']), endingTotal: integer(root.endingTotal, 'terms report.endingTotal')
+    ending: entries('ending', ['sentence']), endingTotal: integer(root.endingTotal, 'terms report.endingTotal'),
+    style: entries('style', ['term', 'sentence']), styleTotal: integer(root.styleTotal, 'terms report.styleTotal')
   };
 }
 

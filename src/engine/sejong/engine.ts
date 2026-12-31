@@ -121,17 +121,30 @@ interface ChunkResult {
   timings: ChunkTiming;
 }
 
+/** Phrases a report asks the writer to leave out (engine_runtime/sejong/report_rules.py). */
+const LEFT_OUT = ['RPT-FIRST', 'RPT-SPOKEN', 'RPT-OPENER'];
+
 /** Sentence ids of a reply whose text the default engine's preservation check refuses against the source sentence. The
  * Super Sejong families miss some dropped qualifiers and swapped nouns that this check catches, and the other way round,
- * so a job with strict rules acts on both. A noun inside a banned word may go. */
+ * so a job with strict rules acts on both. A noun inside a banned word may go, and so may a phrase the report rules asked
+ * to leave out: the reply is compared with the sentence without it. */
 function objectionsOf(reply: string, plan: Plan, source: string, rules: RewriteRules): string[] {
   const { replacements = [] } = JSON.parse(reply) as { replacements?: Array<{ id: string; text: string }> };
   const requested = new Map(plan.requests.map(request => [request.id, request.sentence]));
   const sentences = new Map(plan.sentences.map(sentence => [sentence.id, source.slice(sentence.startU16, sentence.endU16)]));
   const replaceable = bannedNouns(rules);
+  const asked = new Map(plan.requests.map(request => [request.sentence, request.rules]));
+  const characters = Array.from(source);
+  const phrases = new Map<string, string[]>();
+  for (const finding of plan.findings) {
+    if (!LEFT_OUT.includes(finding.rule) || !asked.get(finding.sentence)?.includes(finding.rule)) continue;
+    phrases.set(finding.sentence, [...phrases.get(finding.sentence) ?? [], characters.slice(finding.start, finding.end).join('')]);
+  }
   return replacements.flatMap(({ id, text }) => {
     const sentence = requested.get(id) ?? id, before = sentences.get(sentence);
-    return before !== undefined && before !== text.trim() && checkDirectTextFidelity(before, text.trim(), replaceable).violations > 0 ? [sentence] : [];
+    if (before === undefined || before === text.trim()) return [];
+    const rest = (phrases.get(sentence) ?? []).filter(phrase => !text.includes(phrase)).reduce((left, phrase) => left.replace(phrase, ''), before);
+    return checkDirectTextFidelity(rest.replace(/^[\s,]+/u, ''), text.trim(), replaceable).violations > 0 ? [sentence] : [];
   });
 }
 

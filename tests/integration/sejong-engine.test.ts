@@ -118,6 +118,29 @@ describe('the owner terms with the real Python CLI', () => {
     expect(events.find(event => event.type === 'rules-report')).toMatchObject({ applied: { documentType: 'report', keep: 0, ban: 0 }, leftTotal: 0, endingTotal: 0 });
   });
 
+  it('asks for report wording, keeps the statutory words of a safety document and lists what stays', async () => {
+    const source = '안전관리자가 측정값을 표에 적습니다. 안전관리자가 결과를 표에 씁니다.\n';
+    const writer = new StubWriter(() => JSON.stringify({ replacements: [
+      { id: 'R1', text: '안전관리자가 측정값을 표에 기재합니다.', reason: '' }, { id: 'R2', text: '안전담당자가 결과를 표에 기록합니다.', reason: '' }
+    ], rewrittenText: '', warnings: [] }));
+    const { output, events } = await run(source, writer, { inputKind: 'text-file', strength: 'normal' }, {}, { documentType: 'safety' });
+    expect(output).toBe('안전관리자가 측정값을 표에 기재합니다. 안전관리자가 결과를 표에 씁니다.\n');
+    expect(writer.prompts[0]).toContain('기재하다');
+    expect(events.find(event => event.type === 'rules-report')).toMatchObject({ applied: { documentType: 'safety' }, styleTotal: 1,
+      style: [{ term: '씁니다', sentence: '안전관리자가 결과를 표에 씁니다.' }] });
+  });
+
+  it('lets a report drop its first person and empty openers although the default check misses them, and nothing else', async () => {
+    const source = '우리는 표본 30개를 측정했습니다.\n\n한마디로 비용이 대체로 적게 들었습니다.\n';
+    const reply = (last: string) => new StubWriter(() => JSON.stringify({ replacements: [
+      { id: 'R1', text: '표본 30개를 측정했습니다.', reason: '' }, { id: 'R2', text: last, reason: '' }], rewrittenText: '', warnings: [] }));
+    const options: RewriteOptions = { inputKind: 'text-file', strength: 'medium' };
+    expect((await run(source, reply('비용이 대체로 적게 들었습니다.'), options, {}, { documentType: 'report' })).output)
+      .toBe('표본 30개를 측정했습니다.\n\n비용이 대체로 적게 들었습니다.\n');
+    expect((await run(source, reply('비용이 적게 들었습니다.'), options, {}, { documentType: 'report' })).output)
+      .toBe('표본 30개를 측정했습니다.\n\n한마디로 비용이 대체로 적게 들었습니다.\n');
+  });
+
   it('lets the model proofread a contract and refuses an edit that changes its wording', async () => {
     const writer = new StubWriter(() => {
       return JSON.stringify({ replacements: [{ id: 'S2', text: '을은 결과를 분석한다.', reason: '27 군더더기·중복 표현' }], rewrittenText: '', warnings: [] });

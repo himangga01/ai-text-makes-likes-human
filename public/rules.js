@@ -22,6 +22,7 @@ export function reportSections(report) {
   return [
     section("남은 금지어", report.leftTotal, report.left, item => item.use ? `${item.term} → ${item.use}` : item.term),
     section("끝맺음을 바꾸지 못한 문장", report.endingTotal ?? 0, report.ending ?? [], () => ""),
+    section("보고서 말투로 바꾸지 못한 말", report.styleTotal ?? 0, report.style ?? [], item => item.term),
     section("다른 법의 용어", report.basisTotal, report.basis, item => `${item.term} → ${item.expected}`),
     section("쉬운 말이 있는 용어", report.plainTotal, report.plain, item => `${item.term} → ${item.plain}`)
   ].filter(entry => entry.total > 0).map(({ total: _total, ...entry }) => entry);

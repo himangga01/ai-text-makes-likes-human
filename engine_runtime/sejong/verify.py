@@ -198,17 +198,40 @@ def gate_json(exit_code: int, attempt: int, hard: Sequence[str], shadow: Sequenc
 LICENSED_BY_ENDING = ("voice_level", "voice_stance", "voice_split_level")
 
 
+def judge_endings(found: List[Violation], taken: Mapping[str, Tuple[str, str]]) -> List[Violation]:
+    """The violations of sentences that took the chosen ending (id -> source, output): the speech-level locks are lifted,
+    and need, duty and expectation are compared with the noun ending read as a statement (필요함 = 필요하다)."""
+    from . import terms as TM
+    kept = [v for v in found if not (v.sentence in taken and v.code in (*LICENSED_BY_ENDING, "modality_changed"))]
+    return kept + [Violation(code="modality_changed", family="meaning", severity="hard", sentence=sid, detail="modality")
+                   for sid, (source, output) in taken.items() if M.changed_sentence_modality(source, TM.as_statement(output))]
+
+
+def _without_dropped_words(found: List[Violation], src: Document, out: Document, pairs: Sequence[A.Pair]) -> List[Violation]:
+    """A report may lose its spoken words and its first person: no fault of a sentence that had one and has none now."""
+    from . import diagnose as D, report_rules as R
+    codes = {code for group in R.LICENSED.values() for code in group}
+    faulted = {v.sentence for v in found if v.code in codes}
+    if not faulted:
+        return found
+    dropped = {(src.units[i].id, code) for pair in pairs for i in pair.src if src.units[i].id in faulted and pair.out
+               for rule, group in R.LICENSED.items() if D.rule_fires(rule, src.units[i].text)
+               and not any(D.rule_fires(rule, out.units[k].text) for k in pair.out) for code in group}
+    return [v for v in found if (v.sentence, v.code) not in dropped]
+
+
 def _without_chosen_endings(found: List[Violation], src: Document, out: Document, pairs: Sequence[A.Pair],
                             level: str) -> List[Violation]:
     from . import voice as V
-    taken = {src.units[i].id for pair in pairs if pair.src and pair.out
+    taken = {src.units[i].id: " ".join(out.units[k].text for k in pair.out) for pair in pairs if pair.src and pair.out
              and all(V.level_of(out.units[k].text) == level for k in pair.out) for i in pair.src
              if V.signature(src.units[i].text, src.units[i].kind).mood == "DECL"}
-    return [v for v in found if not (v.code in LICENSED_BY_ENDING and v.sentence in taken)]
+    return judge_endings(found, {unit.id: (unit.text, taken[unit.id]) for unit in src.units if unit.id in taken})
 
 
 def document_violations(before: str, after: str, *, context: Optional[str] = None,
-                        flags: Optional[C.Flags] = None, genre: str = "general", level: Optional[str] = None) -> Tuple[List[Violation], float]:
+                        flags: Optional[C.Flags] = None, genre: str = "general", level: Optional[str] = None,
+                        report: bool = False) -> Tuple[List[Violation], float]:
     """(violations of every family, change rate) of a whole text pair, aligned with align_documents."""
     flags = flags if flags is not None else C.Flags.from_env()
     if before == after:
@@ -221,6 +244,8 @@ def document_violations(before: str, after: str, *, context: Optional[str] = Non
                                    spans=spans, document=context))
     if level:
         found = _without_chosen_endings(found, src, out, pairs, level)
+    if report:
+        found = _without_dropped_words(found, src, out, pairs)
     rate = change_rate(before, after, src=src, out=out, pairs=pairs)
     if rate >= RUNAWAY:
         found.append(Violation(code="change_rate_runaway", family="runaway", severity="hard",
@@ -230,10 +255,11 @@ def document_violations(before: str, after: str, *, context: Optional[str] = Non
 
 def verify_document(before: PathOrText, after: PathOrText, *, context: Optional[PathOrText] = None,
                     attempt: int = 1, flags: Optional[C.Flags] = None, genre: Optional[str] = None,
-                    mode: str = "edit", level: Optional[str] = None) -> Dict[str, Any]:
+                    mode: str = "edit", level: Optional[str] = None, report: bool = False) -> Dict[str, Any]:
     """Legacy gate JSON of `after` against `before` (paths or texts); `context` is the whole document
     when `before` is one chunk of it (footnote markers). verify_document(x, x) is exit 0 with no code.
-    `level` is the speech level of the ending the owner chose for statements.
+    `level` is the speech level of the ending the owner chose for statements; `report` is true for a job whose document
+    type has the report rules (terms.REPORTS).
     mode "rewrite" (strength rewrite, WP-19) verifies per paragraph with the rewrite rules (rewrite.py)."""
     flags = flags if flags is not None else C.Flags.from_env()
     source, output = _read(before), _read(after)
@@ -243,7 +269,7 @@ def verify_document(before: PathOrText, after: PathOrText, *, context: Optional[
                                              genre=genre or flags.genre_default)
     else:
         found, rate = document_violations(source, output, context=_read(context), flags=flags,
-                                          genre=genre or flags.genre_default, level=level)
+                                          genre=genre or flags.genre_default, level=level, report=report)
     enforced, shadow = classify(flags, found)
     hard = unique_codes([v for v in enforced if v.severity == "hard"])
     soft = unique_codes([v for v in enforced if v.severity != "hard"])

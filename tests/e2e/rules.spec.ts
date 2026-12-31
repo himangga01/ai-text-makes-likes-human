@@ -14,7 +14,7 @@ test('kept and banned words go with the text and the places that stay are listed
     sent = { type: route.request().headers()['content-type'], body: route.request().postData() };
     await route.fulfill({ contentType: 'application/x-ndjson', body: events([{ type: 'rules-report', applied: { keep: 1, ban: 1, contract: 'local', range: 'spelling', strict: true },
       left: [{ term: '솔루션', use: '해결책', sentence: '본사는 솔루션을 고른다.' }], leftTotal: 1,
-      basis: [{ term: '지체상금', expected: '지연배상금', sentence: '지체상금을 낸다.' }], basisTotal: 1, plain: [], plainTotal: 0, ending: [], endingTotal: 0 }]) });
+      basis: [{ term: '지체상금', expected: '지연배상금', sentence: '지체상금을 낸다.' }], basisTotal: 1, plain: [], plainTotal: 0, ending: [], endingTotal: 0, style: [], styleTotal: 0 }]) });
   });
   await page.goto('/');
   await page.locator('#rules-controls summary').click();
