@@ -48,14 +48,14 @@ a job with rules on every portal, whichever engine the portal was started with; 
 | `ban` | Words not to use: a string (`"솔루션"`, or `"적습니다 → 기재합니다"` with the word to use instead), or `{"term": "적습니다", "use": "기재합니다"}`. `"~을 통해"` matches after another word. Requested at every strength; a reply that adds a banned word is refused. A banned word also matches at the start of a longer word (`실시` in `실시계획`), so put fixed compounds such as `실시계획` or `수시 위험성평가` in `keep`. |
 | `contract` | `national`, `local` or `private` (국가계약, 지방계약, 민간 계약). Only corrections and banned words are requested, and every sentence must keep the number and order of its legal words. |
 | `strict` | Default `true`: a reply sentence must also pass the default engine's preservation check. |
-| `documentType` | `report`, `blog`, `notice` or `promotion` (보고서·제안서, 블로그, 공지·안내문, 홍보글). Sets which expressions are looked for. A contract is chosen with `contract` instead. |
+| `documentType` | `report`, `safety`, `blog`, `notice` or `promotion` (보고서·제안서, 안전보건 문서, 블로그, 공지·안내문, 홍보글). Sets which expressions are looked for. A report has plain sentence-final verbs (씁니다, 적습니다), spoken words and empty openers replaced at every strength, and the first person, `~을 통해`, `~에 대해` and stock words from `medium` on; what stays is listed. `safety` has the same rules and keeps 144 statutory safety terms. A contract is chosen with `contract` instead. |
 | `range` | `wording` (default) or `spelling`: only spelling, spacing and marks are corrected, and an edit that changes a word is refused. A contract always has `spelling`. |
 | `ending` | `keep` (default), `nominal` (~함, ~음), `haera` (~한다), `hapsyo` (~합니다) or `haeyo` (~해요). Changes statements only; questions, requests, headings and quotations keep their form. Statements that could not be changed are listed. |
 | `rulesPath` | Absolute path of a JSON file with these fields. `keep` and `ban` of the call are added to the file's lists; `contract` and `strict` of the call win. |
 
 At most 300 words per list, 2 to 60 characters each (`use` may be one character). The report after the text lists what was
-**not** changed: banned words that stay, terms of the other contract law, and contract terms with an official plain
-wording. Keep a rules file with company or person names outside this public repository. The portal's log holds counts only.
+**not** changed: banned words that stay, statements that kept another ending, report wording that stays, terms of the
+other contract law, and contract terms with an official plain wording. Keep a rules file with company or person names outside this public repository. The portal's log holds counts only.
 
 ```json
 { "keep": ["본사", "안전관리자"], "ban": ["솔루션", { "term": "적습니다", "use": "기재합니다" }, "~을 통해"], "strict": true }

@@ -49,6 +49,7 @@ from typing import Dict, List, Optional, Sequence, Set, Tuple
 from . import align as A
 from . import io as IO
 from . import protect as P
+from . import report_rules as R
 from . import text as T
 from .types import Document, Plan, Unit
 
@@ -179,13 +180,15 @@ def _cover(pairs: List[A.Pair], n_out: int) -> List[A.Pair]:
 # --------------------------------------------------------------------------
 # one replacement
 # --------------------------------------------------------------------------
-def _validate(unit: Unit, text: str, spans, allow_split: bool) -> Optional[Tuple[str, str]]:
+def _validate(unit: Unit, text: str, spans, allow_split: bool, rules: Sequence[str] = ()) -> Optional[Tuple[str, str]]:
     if "\n" in text or "\r" in text:
         return "replacement_newline", "newline"
     core, src = text.strip(), unit.text.strip()
     if not core:
         return "replacement_length_ratio", "blank"
     low, high = (RATIO_MIN / SPLIT_FACTOR, RATIO_MAX * SPLIT_FACTOR) if allow_split else (RATIO_MIN, RATIO_MAX)
+    if set(rules) & set(R.SHORTENS):
+        low = min(low, RATIO_MIN / SPLIT_FACTOR)
     ratio = len(core) / max(1, len(src))
     if not low <= ratio <= high:
         return "replacement_length_ratio", f"ratio:{ratio:.2f}"
@@ -263,7 +266,7 @@ def apply_response(plan: Plan, doc: Document, response: object, start: Sequence[
             budget -= 1
             result.nominated.add(index)
         request = request_at.get(unit.id)
-        problem = _validate(unit, text, spans, bool(request and request.allow_split))
+        problem = _validate(unit, text, spans, bool(request and request.allow_split), request.rules if request else ())
         result.supplied[index] = request.id if request is not None else rid
         result.reasons[index] = reason
         if problem is not None:
@@ -331,7 +334,7 @@ def apply_full_text(plan: Plan, doc: Document, rewritten: str, start: Sequence[s
             code = "replacement_merge" if piece is None else "sentence_dropped"
             result.rejected[index] = (code, "full_text", True)
             continue
-        problem = _validate(unit, piece, spans, request.allow_split)
+        problem = _validate(unit, piece, spans, request.allow_split, request.rules)
         if problem is not None:
             result.rejected[index] = (problem[0], problem[1], True)
             continue

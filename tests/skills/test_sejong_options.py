@@ -72,6 +72,15 @@ class Ending(unittest.TestCase):
         out = decided(plain, reply(R1="점검 결과를 정리했습니다.", R2="담당자가 매주 확인합니다."), ending="hapsyo")
         self.assertEqual(out.text, self.TEXT, codes(out))
 
+    def test_need_and_expectation_are_the_same_in_a_noun_ending(self):
+        for source, wanted in (("추가 검토가 필요하다.", "추가 검토가 필요함."), ("비용이 줄어들 것으로 기대된다.", "비용이 줄어들 것으로 기대됨."),
+                               ("원인은 누수로 보인다.", "원인은 누수로 보임.")):
+            out = decided(source, reply(R1=wanted), ending="nominal")
+            self.assertEqual(out.text, wanted, codes(out))
+            self.assertEqual(VF.verify_document(source, wanted, flags=FLAGS, level="NOMINAL")["gate"], {"exit_code": 0})
+        for source, other in (("추가 검토가 필요하다.", "추가 검토가 가능함."), ("비용이 줄어들 것으로 기대된다.", "비용이 줄어듦."), ("장비를 점검한다.", "장비 점검이 필요함.")):
+            self.assertEqual(decided(source, reply(R1=other), ending="nominal").text, source, other)
+
     def test_a_noun_ending_drops_the_full_stop_only_on_a_line_of_its_own(self):
         lines = "- 점검 결과를 정리했습니다.\n- 담당자가 매주 확인합니다."
         self.assertTrue(all("마침표는 뺀다" in r.guides[0] for r in plan(lines, ending="nominal").requests))

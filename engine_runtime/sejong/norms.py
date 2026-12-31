@@ -63,11 +63,13 @@ def apply_fixes(text: str, findings: Iterable[Finding], spans: Sequence[Span]) -
 
 def fix_text(text: str, *, genre: str = "general", fix_colloquial: bool = False,
              doc: Optional[Document] = None, spans: Optional[Sequence[Span]] = None) -> Tuple[str, List[str]]:
-    """Segment, protect, diagnose and apply every FIX/deterministic finding of `text` in one pass."""
+    """Segment, protect, diagnose and apply every FIX/deterministic finding of `text` in one pass. Callers pass one
+    rewritten sentence, so a rule that reads the lines around a sentence (RPT-STOP) has no say here."""
     doc = doc if doc is not None else T.segment(text)
     if spans is None:
         spans = P.protected_spans(doc, fix_colloquial=fix_colloquial)
-    findings = D.diagnose(doc, genre=genre, fix_colloquial=fix_colloquial, spans=spans)
+    findings = [f for f in D.diagnose(doc, genre=genre, fix_colloquial=fix_colloquial, spans=spans)
+                if D.RULES[f.rule].scope == "sentence"]
     return apply_fixes(text, findings, spans)
 
 

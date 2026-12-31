@@ -8,9 +8,10 @@ export const CONTRACT_BASES = [
 ] as const;
 export type ContractBasis = typeof CONTRACT_BASES[number]['id'];
 /** What kind of text it is. The kind sets which expressions are looked for (`genre`, engine_runtime/sejong/diagnose.py);
- * a contract is chosen by its legal basis instead (`contract`). */
+ * a safety document also keeps the statutory words of data/safety_terms.json; a contract is chosen by its legal basis
+ * instead (`contract`). */
 export const DOCUMENT_TYPES = [
-  { id: 'report', label: '보고서·제안서', genre: 'report' }, { id: 'blog', label: '블로그', genre: 'blog' },
+  { id: 'report', label: '보고서·제안서', genre: 'report' }, { id: 'safety', label: '안전보건 문서', genre: 'report' }, { id: 'blog', label: '블로그', genre: 'blog' },
   { id: 'notice', label: '공지·안내문', genre: 'notice' }, { id: 'promotion', label: '홍보글', genre: 'notice' }
 ] as const;
 export type DocumentType = typeof DOCUMENT_TYPES[number]['id'];
@@ -37,6 +38,9 @@ export interface RulesFindings {
   /** Statements that still end another way than the chosen ending. */
   ending: Array<{ sentence: string }>;
   endingTotal: number;
+  /** Report wording that stays: plain final verbs, spoken words, empty openers (report and safety only). */
+  style: Array<{ term: string; sentence: string }>;
+  styleTotal: number;
 }
 
 const MAX_WORDS = 300, MIN_CHARS = 2, MAX_CHARS = 60;
@@ -98,7 +102,7 @@ export function parseRules(value: unknown): RewriteRules | undefined {
     if (!allowed.includes(value as T)) throw new Error(message);
     return value as T;
   };
-  const documentType = choice(input.documentType, DOCUMENT_TYPES.map(type => type.id), '문서 종류는 report, blog, notice, promotion 중 하나입니다. 계약서는 contract로 정해 주세요.');
+  const documentType = choice(input.documentType, DOCUMENT_TYPES.map(type => type.id), '문서 종류는 report, safety, blog, notice, promotion 중 하나입니다. 계약서는 contract로 정해 주세요.');
   const range = choice(input.range, ['wording', 'spelling'], 'range는 wording(표현까지) 또는 spelling(맞춤법만)입니다.');
   const ending = choice(input.ending, ['keep', ...ENDINGS.map(item => item.id)], '끝맺음은 keep, nominal, haera, hapsyo, haeyo 중 하나입니다.');
   if (contract && documentType) throw new Error('계약서와 다른 문서 종류를 함께 고를 수 없습니다.');

@@ -38,7 +38,7 @@ const rulesSchema = {
   contract: { type: 'string', enum: CONTRACT_BASES.map(basis => basis.id),
     description: `계약서일 때 근거 법률. ${CONTRACT_BASES.map(basis => `${basis.id}=${basis.label}`).join(', ')}. 계약 용어와 의무·범위·기한 표현을 잠그고 맞춤법과 금지어만 고친다.` },
   documentType: { type: 'string', enum: DOCUMENT_TYPES.map(type => type.id),
-    description: `문서 종류. ${DOCUMENT_TYPES.map(type => `${type.id}=${type.label}`).join(', ')}. 계약서는 contract로 정한다.` },
+    description: `문서 종류. ${DOCUMENT_TYPES.map(type => `${type.id}=${type.label}`).join(', ')}. report와 safety는 일상 동사, 구어체, 상투어를 보고서 말로 고치고, safety는 산업안전보건 법정 용어도 지킨다. 계약서는 contract로 정한다.` },
   range: { type: 'string', enum: ['wording', 'spelling'], description: '고칠 범위. wording=표현까지(기본), spelling=맞춤법·띄어쓰기만. 계약서는 늘 spelling.' },
   ending: { type: 'string', enum: ['keep', ...ENDINGS.map(item => item.id)],
     description: `평서문의 끝맺음. keep=원문 그대로(기본), ${ENDINGS.map(item => `${item.id}=${item.label}`).join(', ')}. 질문·요청·제목·인용은 바꾸지 않는다.` },
@@ -193,7 +193,7 @@ function listed(title: string, total: number, items: string[]): string | false {
 
 /** What the user should know about the rules, apart from the text: none of these places was changed. */
 function rulesSummary(rules: RulesReport): string {
-  const { applied, left, leftTotal, basis, basisTotal, plain, plainTotal, ending = [], endingTotal = 0 } = rules;   // an older portal sends no ending
+  const { applied, left, leftTotal, basis, basisTotal, plain, plainTotal, ending = [], endingTotal = 0, style = [], styleTotal = 0 } = rules;   // an older portal sends no ending or style
   const type = DOCUMENT_TYPES.find(item => item.id === applied.documentType)?.label;
   const chosen = ENDINGS.find(item => item.id === applied.ending)?.label;
   const contract = CONTRACT_BASES.find(item => item.id === applied.contract)?.label;
@@ -201,6 +201,7 @@ function rulesSummary(rules: RulesReport): string {
     `적용한 규칙: ${[type, applied.range === 'spelling' && '맞춤법만', chosen && `끝맺음 ${chosen}`, applied.keep && `지킬 낱말 ${applied.keep}개`, applied.ban && `금지어 ${applied.ban}개`, contract && `${contract} 용어 잠금`].filter(Boolean).join(', ')}`,
     listed(`남은 금지어 ${leftTotal}곳:`, leftTotal, left.map(item => `${item.term}${item.use ? ` → ${item.use}` : ''}: ${item.sentence}`)),
     listed(`끝맺음을 바꾸지 못한 문장 ${endingTotal}곳:`, endingTotal, ending.map(item => item.sentence)),
+    listed(`보고서 말투로 바꾸지 못한 말 ${styleTotal}곳:`, styleTotal, style.map(item => `${item.term}: ${item.sentence}`)),
     listed(`다른 법의 용어 ${basisTotal}곳(바꾸지 않음):`, basisTotal, basis.map(item => `${item.term} → ${item.expected}: ${item.sentence}`)),
     listed(`쉬운 말로 바꿔도 되는 용어 ${plainTotal}곳(바꾸지 않음):`, plainTotal, plain.map(item => `${item.term} → ${item.plain}: ${item.sentence}`)));
 }

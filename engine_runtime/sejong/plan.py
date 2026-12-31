@@ -61,6 +61,7 @@ from . import cta as CTA
 from . import diagnose as D
 from . import meaning as M
 from . import protect as P
+from . import report_rules as R
 from . import terms as TM
 from . import text as T
 from . import voice as V
@@ -205,6 +206,16 @@ def _ending_findings(doc: Document, ctas: Sequence[CtaUnit], rules: Optional[Rul
     return out, guides
 
 
+def _verb_guides(doc: Document, findings: Sequence[Finding], spans: Sequence[Span], keep_level: bool) -> Dict[str, str]:
+    """The request line of each plain sentence-final verb of a report: it names the words that may replace this verb."""
+    hits = [f for f in findings if f.rule == "RPT-VERB"]
+    if not hits:
+        return {}
+    masked, units = D.masked_text(doc.text, spans), {unit.id: unit for unit in doc.units}
+    guides = {f.id: R.verb_guide(masked[units[f.sentence].start:units[f.sentence].end], keep_level) for f in hits}
+    return {key: guide for key, guide in guides.items() if guide}
+
+
 def _only_spelling(findings: Sequence[Finding]) -> List[Finding]:
     """Range spelling: spelling rules (SSJ-N) and the owner's own rules may ask for an edit, the rest is only reported."""
     return [f if f.action == "report" or f.rule.startswith("SSJ-N") or f.rule in (TM.BAN_RULE, TM.ENDING_RULE)
@@ -305,13 +316,14 @@ def build_plan(chunk_text: str, *, options: Options, chunk: Optional[ChunkInfo] 
     doc = T.segment(chunk_text)
     if len(doc.units) > 9999:
         raise ValueError("chunk has more than 9999 sentences")
-    spans = P.protected_spans(doc, fix_colloquial=options.fix_colloquial, keep_words=rules.keep if rules else ())
+    spans = P.protected_spans(doc, fix_colloquial=options.fix_colloquial, keep_words=TM.kept_words(rules))
     findings = _findings(doc, options, spans)
     banned, own_guides = _ban_findings(doc, spans, rules, len(findings) + 1)
     findings = findings + banned
     ctas = _cta_units(doc)
     endings, ending_guides = _ending_findings(doc, ctas, rules, len(findings) + 1)
     findings, own_guides = findings + endings, {**own_guides, **ending_guides}
+    own_guides.update(_verb_guides(doc, findings, spans, keep_level=not (rules and rules.ending)))
     if rules and rules.range == "spelling":
         findings = _only_spelling(findings)
     requests = _requests(doc, findings, requested_tiers(options, flags, rules), options.strength, own_guides)

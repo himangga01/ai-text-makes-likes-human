@@ -37,6 +37,7 @@ describe('owner terms of a job', () => {
 
   it('takes a kind of text, a range and an ending, and corrects only the spelling of a contract', () => {
     expect(parseRules({ documentType: 'report', range: 'wording', ending: 'keep' })).toEqual({ version: 1, keep: [], ban: [], strict: true, documentType: 'report' });
+    expect(parseRules({ documentType: 'safety' })?.documentType).toBe('safety');
     expect(parseRules({ range: 'spelling', ending: 'nominal' })).toMatchObject({ range: 'spelling', ending: 'nominal' });
     expect(parseRules({ range: 'wording', ending: 'keep' })).toBeUndefined();
     expect(parseRules({ contract: 'local' })).toMatchObject({ contract: 'local', range: 'spelling' });
