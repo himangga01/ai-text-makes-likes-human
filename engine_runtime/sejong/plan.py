@@ -52,17 +52,18 @@ from __future__ import annotations
 
 import hashlib
 import math
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 from . import config as C
 from . import cta as CTA
 from . import diagnose as D
 from . import meaning as M
 from . import protect as P
+from . import terms as TM
 from . import text as T
 from . import voice as V
 from .types import (PLAN_SCHEMA, ChunkInfo, CtaUnit, DeterministicFix, Document, EngineInfo, Finding,
-                    OpenReview, Options, Plan, PlanSentence, Profile, Request, Seam, Span, Unit, VoiceSig)
+                    OpenReview, Options, Plan, PlanSentence, Profile, Request, Rules, Seam, Span, Unit, VoiceSig)
 
 REVIEW_MIN = 3                 # open review: at least this many nominations ...
 REVIEW_SHARE = 0.1             # ... or this share of the nominable sentences, rounded up
@@ -91,14 +92,16 @@ def _sha256(text: str) -> str:
 # --------------------------------------------------------------------------
 # strength and options
 # --------------------------------------------------------------------------
-def requested_tiers(options: Options, flags: C.Flags) -> Tuple[str, ...]:
-    """The finding tiers that become requests (3.4)."""
-    if options.strength == "normal":
+def requested_tiers(options: Options, flags: C.Flags, rules: Optional[Rules] = None) -> Tuple[str, ...]:
+    """The finding tiers that become requests (3.4). A contract gets corrections only: no optional rewording."""
+    if options.strength == "normal" or (rules and rules.contract):
         return ("FIX",)
     return ("FIX", "SUGGEST") if C.suggest_requests_enabled(flags) else ("FIX",)
 
 
-def review_wanted(options: Options, flags: C.Flags) -> bool:
+def review_wanted(options: Options, flags: C.Flags, rules: Optional[Rules] = None) -> bool:
+    if rules and rules.contract:
+        return False
     if options.input_kind == "text-file" and options.strength == "normal":
         return False
     return C.open_review_enabled(flags, options.strength)
@@ -156,6 +159,26 @@ def _findings(doc: Document, options: Options, spans: Sequence[Span]) -> List[Fi
     return out
 
 
+def _ban_findings(doc: Document, spans: Sequence[Span], rules: Optional[Rules],
+                  first: int) -> Tuple[List[Finding], Dict[str, str]]:
+    """FIX request findings for the owner's banned words outside protected text and headings, numbered from
+    F<first>, and the writer's guide line of each."""
+    out: List[Finding] = []
+    guides: Dict[str, str] = {}
+    if not rules or not rules.ban:
+        return out, guides
+    masked = D.masked_text(doc.text, spans)
+    for unit in doc.units:
+        if unit.kind in ("heading", "quote"):
+            continue
+        for start, end, rule in TM.ban_hits(masked[unit.start:unit.end], rules.ban):
+            finding = Finding(id=f"F{first + len(out)}", rule=TM.BAN_RULE, tier="FIX", action="request",
+                              sentence=unit.id, start=unit.start + start, end=unit.start + end, fix=_clip(rule.use, 200))
+            guides[finding.id] = TM.ban_guide(rule)
+            out.append(finding)
+    return out, guides
+
+
 def _deterministic(text: str, findings: Sequence[Finding]) -> List[DeterministicFix]:
     """The fixes norms.apply_fixes applies, in its order and with its overlap rule (diagnose already
     dropped every deterministic finding that touches a protected span)."""
@@ -210,7 +233,8 @@ def deterministic_by_sentence_list(fixes: Sequence[DeterministicFix]) -> Dict[st
     return out
 
 
-def _requests(doc: Document, findings: Sequence[Finding], tiers: Sequence[str], strength: str) -> List[Request]:
+def _requests(doc: Document, findings: Sequence[Finding], tiers: Sequence[str], strength: str,
+              own_guides: Mapping[str, str] = {}) -> List[Request]:
     per_sentence: Dict[str, List[Finding]] = {}
     for f in findings:
         if f.action == "request" and f.tier in tiers:
@@ -221,8 +245,9 @@ def _requests(doc: Document, findings: Sequence[Finding], tiers: Sequence[str], 
         if not hits:
             continue
         rules = list(dict.fromkeys(f.rule for f in hits))[:40]
-        guides = [g[:_GUIDE] for g in dict.fromkeys(D.guide(rule) for rule in rules) if g and g.strip()][:40]
-        split = strength in SPLIT_STRENGTHS and any(D.RULES[rule].allow_split for rule in rules)
+        guides = [g[:_GUIDE] for g in dict.fromkeys(own_guides.get(f.id) or D.guide(f.rule) for f in hits)
+                  if g and g.strip()][:40]
+        split = strength in SPLIT_STRENGTHS and any(D.RULES[rule].allow_split for rule in rules if rule in D.RULES)
         tier = "FIX" if any(f.tier == "FIX" for f in hits) else "SUGGEST"
         out.append(Request(id=f"R{len(out) + 1}", sentence=unit.id, rules=rules, tier=tier,
                            allow_split=split, guides=guides))
@@ -231,31 +256,36 @@ def _requests(doc: Document, findings: Sequence[Finding], tiers: Sequence[str], 
 
 def build_plan(chunk_text: str, *, options: Options, chunk: Optional[ChunkInfo] = None,
                context: Optional[str] = None, seam: Optional[Tuple[Tuple[int, int], Tuple[int, int]]] = None,
-               flags: Optional[C.Flags] = None) -> Plan:
+               flags: Optional[C.Flags] = None, rules: Optional[Rules] = None) -> Plan:
     """The edit plan of one chunk (DESIGN 3.4). `options` carries input kind, strength and genre (and
     fix_colloquial / deterministic_fix, which the CLI takes from the environment); open_review and
     allow_full_text are decided here and returned in plan.options. `chunk` defaults to 1 of 1; `seam` is
     the chunk's ((prev_start, prev_end), (next_start, next_end)) code-point ranges into the prepared
     document (chunk.seam_ranges), `context` that document (only its presence is recorded: footnotes and
-    seam texts are resolved by the check step)."""
+    seam texts are resolved by the check step). `rules` are the owner's terms (terms.parse): kept words become
+    protected spans, banned words FIX requests at every strength."""
     del context
+    if rules and options.strength == "rewrite":
+        raise TM.RulesError("rules are not available at strength rewrite")
     flags = flags if flags is not None else C.Flags.from_env()
     if chunk is None:
         chunk = ChunkInfo(index=1, total=1, source_sha256=_sha256(chunk_text), chars=len(chunk_text))
     doc = T.segment(chunk_text)
     if len(doc.units) > 9999:
         raise ValueError("chunk has more than 9999 sentences")
-    spans = P.protected_spans(doc, fix_colloquial=options.fix_colloquial)
+    spans = P.protected_spans(doc, fix_colloquial=options.fix_colloquial, keep_words=rules.keep if rules else ())
     findings = _findings(doc, options, spans)
-    requests = _requests(doc, findings, requested_tiers(options, flags), options.strength)
+    banned, own_guides = _ban_findings(doc, spans, rules, len(findings) + 1)
+    findings = findings + banned
+    requests = _requests(doc, findings, requested_tiers(options, flags, rules), options.strength, own_guides)
     deterministic, dropped = _verified(doc, chunk_text, _deterministic(chunk_text, findings), spans, options, flags)
 
-    review_count = sum(1 for unit in doc.units if nominable(unit, spans)) if review_wanted(options, flags) else 0
+    review_count = sum(1 for unit in doc.units if nominable(unit, spans)) if review_wanted(options, flags, rules) else 0
     review = OpenReview(enabled=review_count > 0, max_sentences=review_limit(review_count) if review_count else 0)
     rewrite = options.strength == "rewrite"
     resolved = Options(input_kind=options.input_kind, strength=options.strength, genre=options.genre,
                        fix_colloquial=options.fix_colloquial, deterministic_fix=options.deterministic_fix,
-                       open_review=review.enabled, allow_full_text=options.strength in FULL_TEXT_STRENGTHS,
+                       open_review=review.enabled, allow_full_text=options.strength in FULL_TEXT_STRENGTHS and not rules,
                        mode="rewrite" if rewrite else None)
     paragraphs = None
     if rewrite:
@@ -286,7 +316,7 @@ def build_plan(chunk_text: str, *, options: Options, chunk: Optional[ChunkInfo] 
                                 line=_clip(prof["line"], 200) or ""),
                 seam=Seam(prev=tuple(prev), next=tuple(nxt)), open_review=review,
                 needs_model=any(p.editable for p in paragraphs) if paragraphs is not None
-                else bool(requests) or review.enabled, paragraphs=paragraphs,
+                else bool(requests) or review.enabled, paragraphs=paragraphs, rules=rules,
                 stats={"findingsByTier": by_tier, "requestsByTier": by_request,
                        "deterministicFixes": len(deterministic), "deterministicDropped": dropped,
                        "nominable": review_count})

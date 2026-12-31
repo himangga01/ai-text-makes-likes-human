@@ -4,7 +4,8 @@ import path from 'node:path';
 import { MAX_INPUT_CHARS, MAX_TEXT_FILE_BYTES } from '../engine/input-limits.js';
 import { MAX_OFFICE_FILE_BYTES, OFFICE_FILE_TOO_LARGE, OFFICE_LIMIT_CODE } from '../documents/limits.js';
 import { LEGACY_REWRITE_OPTIONS } from '../engine/rewrite-policy.js';
-import { decodeTextFile, PortalClient, PortalError, type Engine, type JobOptions } from './portal-client.js';
+import { CONTRACT_BASES, MAX_RULES_BYTES, parseRules, type RewriteRules } from '../engine/rules.js';
+import { decodeTextFile, PortalClient, PortalError, type Engine, type JobOptions, type RulesReport } from './portal-client.js';
 
 /** Model Context Protocol server of the portal (stdio, JSON-RPC 2.0, one message per line). Three tools:
  * humanize_text (chat text, every strength), humanize_file (TXT/MD with a strength, DOCX/PPTX at the default; the
@@ -25,13 +26,29 @@ const effortSchema = { type: 'string', description: '추론 수준(예: high, xh
 const strengthSchema = { type: 'string', enum: STRENGTHS, default: 'normal',
   description: `변환 강도. ${LEGACY_REWRITE_OPTIONS.map(option => `${option.id}=${option.label}`).join(', ')}. 생략하면 normal.` };
 
+const wordSchema = { type: 'string', minLength: 2, maxLength: 60 };
+/** Two words and the arrow between them. */
+const banLineSchema = { type: 'string', minLength: 2, maxLength: 130 };
+const rulesSchema = {
+  keep: { type: 'array', items: wordSchema, maxItems: 300,
+    description: '바꾸면 안 되는 낱말(회사·사람·현장 이름, 문서끼리 맞춘 용어). 이 낱말이 빠지거나 달라진 문장은 원문으로 되돌린다.' },
+  ban: { type: 'array', maxItems: 300,
+    items: { anyOf: [banLineSchema, { type: 'object', additionalProperties: false, required: ['term'], properties: { term: wordSchema, use: { type: 'string', minLength: 1, maxLength: 60 } } }] },
+    description: '쓰지 않을 말. 문자열("솔루션", "적습니다 → 기재합니다") 또는 {"term":"적습니다","use":"기재합니다"}. 앞말에 붙는 표현은 "~을 통해"처럼 적는다. 고치지 못하고 남은 곳은 결과와 따로 알려 준다.' },
+  contract: { type: 'string', enum: CONTRACT_BASES.map(basis => basis.id),
+    description: `계약서일 때 근거 법률. ${CONTRACT_BASES.map(basis => `${basis.id}=${basis.label}`).join(', ')}. 계약 용어와 의무·범위·기한 표현을 잠그고 맞춤법과 금지어만 고친다.` },
+  strict: { type: 'boolean', default: true, description: '기본 엔진의 보존 검사도 함께 적용한다. false면 슈퍼세종엔진 검사만 쓴다. 규칙을 넣었을 때만 해당.' },
+  rulesPath: { type: 'string', description: 'keep·ban·contract·strict를 담은 JSON 파일의 절대 경로. 함께 넣은 keep·ban은 파일 목록에 더해진다.' }
+};
+const RULE_KEYS = Object.keys(rulesSchema);
+
 export const TOOLS = [
   {
     name: 'humanize_text', title: '한국어 글 윤문',
     description: '한국어 글의 번역투와 기계적인 문체를 윤문 포털로 다듬고, 보존 검사를 통과한 결과 텍스트를 돌려준다. 사실·숫자·인용·이름·말투는 그대로 두며, 보존을 확인하지 못한 구간은 원문을 유지한다. 글 길이와 모델에 따라 몇 분 걸릴 수 있다.',
     inputSchema: { type: 'object', additionalProperties: false, required: ['text'], properties: {
       text: { type: 'string', description: `다듬을 원문(최대 ${MAX_INPUT_CHARS.toLocaleString('ko-KR')}자).` },
-      strength: strengthSchema, engine: engineSchema, model: modelSchema, effort: effortSchema } },
+      strength: strengthSchema, engine: engineSchema, model: modelSchema, effort: effortSchema, ...rulesSchema } },
     annotations: { readOnlyHint: true, openWorldHint: false }
   },
   {
@@ -41,7 +58,7 @@ export const TOOLS = [
       path: { type: 'string', description: '원본 파일의 절대 경로(.txt, .md, .docx, .pptx).' },
       outputPath: { type: 'string', description: '결과를 저장할 새 파일의 절대 경로. 원본 파일과 같은 폴더나 그 하위 폴더(이미 있는 폴더)여야 하고, 원본과 확장자가 같으며 아직 없는 파일이어야 한다. 생략하면 원본 옆에 자동으로 만든다.' },
       strength: { ...strengthSchema, description: `${strengthSchema.description} TXT·MD만 해당.` },
-      engine: engineSchema, model: modelSchema, effort: effortSchema } },
+      engine: engineSchema, model: modelSchema, effort: effortSchema, ...rulesSchema } },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }
   },
   {
@@ -142,9 +159,47 @@ function lines(...items: Array<string | false | undefined>): string {
   return items.filter(Boolean).join('\n');
 }
 
-function summary(strength: string | undefined, result: { warnings: string[]; chunks: number; elapsedMs: number }): string {
+/** The rules of a call: the file's, with the call's own words added and its contract and strict on top. */
+async function callRules(args: Message): Promise<RewriteRules | undefined> {
+  const file = optionalString(args, 'rulesPath');
+  let base: Message = {};
+  if (file !== undefined) {
+    if (!path.isAbsolute(file)) throw new InvalidArguments('rulesPath는 절대 경로여야 합니다.');
+    try {
+      if ((await stat(file)).size > MAX_RULES_BYTES) throw new Error('too large');
+      const parsed: unknown = JSON.parse(decodeTextFile(new Uint8Array(await readFile(file))));
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not an object');
+      base = parsed as Message;
+    } catch { throw new InvalidArguments('규칙 파일을 읽지 못했습니다. keep, ban, contract, strict를 담은 JSON 파일인지 확인해 주세요.'); }
+  }
+  const joined = (key: 'keep' | 'ban'): unknown =>
+    Array.isArray(base[key]) && Array.isArray(args[key]) ? [...base[key], ...args[key]] : args[key] ?? base[key];
+  try {
+    return parseRules({ ...base, keep: joined('keep'), ban: joined('ban'), contract: args.contract ?? base.contract, strict: args.strict ?? base.strict });
+  } catch (error) { throw new InvalidArguments((error as Error).message); }
+}
+
+const LISTED = 20;
+function listed(title: string, total: number, items: string[]): string | false {
+  const rest = total - Math.min(items.length, LISTED);
+  return total > 0 && lines(title, ...items.slice(0, LISTED).map(item => `- ${item}`), rest > 0 && `- 그 밖에 ${rest}곳`);
+}
+
+/** What the user should know about the rules, apart from the text: none of these places was changed. */
+function rulesSummary(rules: RulesReport): string {
+  const { applied, left, leftTotal, basis, basisTotal, plain, plainTotal } = rules;
+  const contract = CONTRACT_BASES.find(item => item.id === applied.contract)?.label;
+  return lines(
+    `적용한 규칙: ${[applied.keep && `지킬 낱말 ${applied.keep}개`, applied.ban && `금지어 ${applied.ban}개`, contract && `${contract} 용어 잠금`].filter(Boolean).join(', ')}`,
+    listed(`남은 금지어 ${leftTotal}곳:`, leftTotal, left.map(item => `${item.term}${item.use ? ` → ${item.use}` : ''}: ${item.sentence}`)),
+    listed(`다른 법의 용어 ${basisTotal}곳(바꾸지 않음):`, basisTotal, basis.map(item => `${item.term} → ${item.expected}: ${item.sentence}`)),
+    listed(`쉬운 말로 바꿔도 되는 용어 ${plainTotal}곳(바꾸지 않음):`, plainTotal, plain.map(item => `${item.term} → ${item.plain}: ${item.sentence}`)));
+}
+
+function summary(strength: string | undefined, result: { rules?: RulesReport; warnings: string[]; chunks: number; elapsedMs: number }): string {
   const label = LEGACY_REWRITE_OPTIONS.find(option => option.id === strength)?.label;
   return lines(label && `변환 강도: ${label} (${strength})`, `구간 ${result.chunks}개 · ${(result.elapsedMs / 1000).toFixed(1)}초`,
+    result.rules && rulesSummary(result.rules),
     result.warnings.length > 0 && `안내 ${result.warnings.length}건:\n${result.warnings.map(warning => `- ${warning}`).join('\n')}`);
 }
 
@@ -156,11 +211,12 @@ async function runTool(client: PortalClient, name: string, args: Message, progre
     return { content: [{ type: 'text', text: JSON.stringify(health, null, 2) }] };
   }
   if (name === 'humanize_text') {
-    const options = jobOptions(args, ['text', 'strength', 'engine', 'model', 'effort']);
+    const options = jobOptions(args, ['text', 'strength', 'engine', 'model', 'effort', ...RULE_KEYS]);
+    const rules = await callRules(args);
     if (typeof args.text !== 'string' || !args.text.trim()) throw new InvalidArguments('text에 다듬을 원문을 넣어 주세요.');
     const text = args.text.replace(/\r\n?/g, '\n');
     if (Array.from(text).length > MAX_INPUT_CHARS) throw new InvalidArguments(`원문은 ${MAX_INPUT_CHARS.toLocaleString('ko-KR')}자 이하만 변환할 수 있습니다. 나눠서 요청해 주세요.`);
-    const result = await client.transformText(text, { ...options, inputKind: 'direct-text' }, progress, signal);
+    const result = await client.transformText(text, { ...options, ...(rules ? { rules } : {}), inputKind: 'direct-text' }, progress, signal);
     return { content: [{ type: 'text', text: result.text }, { type: 'text', text: `[윤문 정보]\n${summary(options.strength, result)}` }] };
   }
   if (name === 'humanize_file') return humanizeFile(client, args, progress, signal);
@@ -169,7 +225,7 @@ async function runTool(client: PortalClient, name: string, args: Message, progre
 
 async function humanizeFile(client: PortalClient, args: Message, progress: (message: string) => void,
   signal: AbortSignal): Promise<ToolResult> {
-  const options = jobOptions(args, ['path', 'outputPath', 'strength', 'engine', 'model', 'effort']);
+  const options = jobOptions(args, ['path', 'outputPath', 'strength', 'engine', 'model', 'effort', ...RULE_KEYS]);
   const source = optionalString(args, 'path');
   if (!source || !path.isAbsolute(source)) throw new InvalidArguments('path에 원본 파일의 절대 경로를 넣어 주세요.');
   const extension = path.extname(source).toLowerCase();
@@ -177,6 +233,9 @@ async function humanizeFile(client: PortalClient, args: Message, progress: (mess
   const office = extension === '.docx' || extension === '.pptx';
   if (office && args.strength !== undefined && options.strength !== 'normal')
     throw new InvalidArguments('DOCX·PPTX는 서식을 지키기 위해 강도를 고를 수 없고 보통으로만 다듬습니다. strength를 빼고 다시 요청해 주세요.');
+  if (office && RULE_KEYS.some(key => args[key] !== undefined))
+    throw new InvalidArguments('지킬 낱말, 금지어, 계약 용어 잠금은 아직 TXT·MD 파일과 직접 입력한 글에만 쓸 수 있습니다.');
+  const rules = await callRules(args);
   const info = await stat(source).catch(() => undefined);
   if (!info?.isFile()) throw new InvalidArguments('원본 파일을 찾을 수 없습니다.');
   // The same code and message the portal gives an over-limit Office file.
@@ -186,7 +245,7 @@ async function humanizeFile(client: PortalClient, args: Message, progress: (mess
   // Checked before the job, so a refused path costs no model time, and again just before writing.
   if (requested !== undefined) await outputTarget(requested, source, extension);
   const bytes = new Uint8Array(await readFile(source));
-  let output: Uint8Array, warnings: string[], chunks: number, elapsedMs: number, strength: string | undefined;
+  let output: Uint8Array, warnings: string[], chunks: number, elapsedMs: number, strength: string | undefined, found: RulesReport | undefined;
   if (office) {
     const result = await client.transformDocument(bytes, path.basename(source), options, progress, signal);
     ({ warnings, chunks, elapsedMs } = result);
@@ -195,15 +254,15 @@ async function humanizeFile(client: PortalClient, args: Message, progress: (mess
     const text = decodeTextFile(bytes);
     if (!text.trim()) throw new InvalidArguments('파일에 다듬을 글이 없습니다.');
     if (Array.from(text).length > MAX_INPUT_CHARS) throw new InvalidArguments(`원문은 ${MAX_INPUT_CHARS.toLocaleString('ko-KR')}자 이하만 변환할 수 있습니다. 나눠서 요청해 주세요.`);
-    const result = await client.transformText(text, { ...options, inputKind: 'text-file' }, progress, signal);
-    ({ warnings, chunks, elapsedMs } = result);
+    const result = await client.transformText(text, { ...options, ...(rules ? { rules } : {}), inputKind: 'text-file' }, progress, signal);
+    ({ warnings, chunks, elapsedMs, rules: found } = result);
     strength = options.strength;
     output = new TextEncoder().encode(result.text);
   }
   if (signal.aborted) throw new PortalError('CLIENT_ABORTED', '요청이 취소되었습니다.');
   const saved = await writeNew(requested === undefined ? source : await outputTarget(requested, source, extension), output,
     requested === undefined);
-  return { content: [{ type: 'text', text: lines(`저장한 파일: ${saved}`, summary(strength, { warnings, chunks, elapsedMs }),
+  return { content: [{ type: 'text', text: lines(`저장한 파일: ${saved}`, summary(strength, { ...(found ? { rules: found } : {}), warnings, chunks, elapsedMs }),
     '원본 파일은 바꾸지 않았습니다.') }] };
 }
 

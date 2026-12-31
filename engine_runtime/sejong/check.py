@@ -49,8 +49,9 @@ from . import diagnose as D
 from . import floor as F
 from . import plan as PL
 from . import repair as RP
+from . import terms as TM
 from . import verify as VF
-from .types import (CheckReport, Plan, RetryItem, SentenceVerdict, Violation, empty_counts,
+from .types import (CheckReport, Plan, RetryItem, Rules, SentenceVerdict, Violation, empty_counts,
                     empty_request_status, is_code)
 
 MAX_ROUNDS = 3
@@ -73,7 +74,9 @@ def _violation(code: str, sentence: str, detail: str = "", family: Optional[str]
                      keep=keep[:DETAIL_MAX] if keep else None)
 
 
-def _request_fixed(rule: str, text: str, genre: str) -> bool:
+def _request_fixed(rule: str, text: str, genre: str, rules: Optional[Rules] = None) -> bool:
+    if rule == TM.BAN_RULE:
+        return not (rules and TM.ban_hits(text, rules.ban))
     rule_def = D.RULES.get(rule)
     if rule_def is None:
         return True
@@ -88,7 +91,9 @@ def _request_fixed(rule: str, text: str, genre: str) -> bool:
 class _State:
     """Per-check working state: texts per sentence and every sentence's verdict so far."""
 
-    def __init__(self, plan: Plan, source: str, document: Optional[str], flags: C.Flags, attempt: int):
+    def __init__(self, plan: Plan, source: str, document: Optional[str], flags: C.Flags, attempt: int,
+                 objections: Sequence[str] = ()):
+        self.objections = frozenset(objections)
         self.plan, self.flags, self.attempt = plan, flags, attempt
         self.doc = PL.source_document(plan, source)
         self.n = len(self.doc.units)
@@ -114,6 +119,26 @@ class _State:
         return bool(request and set(request.rules) & set(POLARITY_RULES) and text != self.base[k]
                     and all(D.request_fixed(rule, text) for rule in request.rules if rule in POLARITY_RULES))
 
+    def term_violations(self, cand: AP.Candidate) -> List[Violation]:
+        """What the owner's terms add to the families: a banned word the rewrite brought in, a changed legal word of a
+        contract, and a sentence the caller's own check objected to. (A lost kept word is the floor's
+        protected_span_changed.) Always enforced, like the floor."""
+        rules, found = self.plan.rules, []
+        if not rules:
+            return found
+        for k, unit in enumerate(self.doc.units):
+            a, b = cand.spans[k]
+            text = cand.text[a:b]
+            if text == self.src[k]:
+                continue
+            if TM.introduced(self.src[k], text, rules.ban):
+                found.append(_violation("banned_word_added", unit.id, family="floor"))
+            if rules.contract and TM.contract_changed(self.src[k], text, rules.ban):
+                found.append(_violation("contract_word_changed", unit.id, family="floor"))
+            if unit.id in self.objections and text != self.base[k]:
+                found.append(_violation("default_check_failed", unit.id, family="meaning"))
+        return found
+
     def verify(self, cand: AP.Candidate, allow: Dict[str, List[str]]):
         found = VF.family_violations(self.doc, cand.doc, cand.pairs, flags=self.flags,
                                      genre=self.plan.options.genre, fix_colloquial=self.plan.options.fix_colloquial,
@@ -126,6 +151,7 @@ class _State:
                 a, b = cand.spans[k]
                 licensed[k] = self.licensed_meaning(k, cand.text[a:b])
         found = [v for v in found if not (v.code in LICENSED_BY_POLARITY_RULES and licensed.get(self.index.get(v.sentence or "")))]
+        found.extend(self.term_violations(cand))
         enforced, shadow = VF.classify(self.flags, found)
         per: Dict[int, List[Violation]] = {}
         loose: List[Violation] = []
@@ -154,8 +180,9 @@ def _charge(state: _State, per: Dict[int, List[Violation]], loose: Sequence[Viol
 
 def check(plan: Plan, source: str, *, response: Optional[object] = None, candidate: Optional[str] = None,
           attempt: int = 1, base: Optional[str] = None, document: Optional[str] = None,
-          flags: Optional[C.Flags] = None) -> CheckOutcome:
-    """Apply, repair, verify and decide one attempt (module docstring)."""
+          flags: Optional[C.Flags] = None, objections: Sequence[str] = ()) -> CheckOutcome:
+    """Apply, repair, verify and decide one attempt (module docstring). `objections` are sentence ids whose reply the
+    default engine's preservation check refused (the TypeScript side runs it; only for a plan with rules)."""
     if plan.options.mode == "rewrite":               # strength rewrite: decided per paragraph (WP-19)
         from . import rewrite as RW
         return RW.check(plan, source, response=response, candidate=candidate, attempt=attempt, base=base,
@@ -167,7 +194,7 @@ def check(plan: Plan, source: str, *, response: Optional[object] = None, candida
     if attempt == 2 and base is None:
         raise ValueError("attempt 2 needs the decided text of attempt 1")
     flags = flags if flags is not None else C.Flags.from_env()
-    st = _State(plan, source, document, flags, attempt)
+    st = _State(plan, source, document, flags, attempt, objections)
     n, doc = st.n, st.doc
     start = AP.recover_texts(doc, base, st.base) if attempt == 2 else list(st.src)
     previous = {k for k in range(n) if attempt == 2 and start[k] != st.base[k]}
@@ -410,7 +437,7 @@ def _report(st: _State, ar: AP.ApplyResult, rr: RP.RepairResult, texts: Sequence
                 status_counts["UNTOUCHED"] += 1
             else:
                 status_counts["STILL_PRESENT"] += 1
-        elif all(_request_fixed(rule, final, plan.options.genre) for rule in request.rules):
+        elif all(_request_fixed(rule, final, plan.options.genre, plan.rules) for rule in request.rules):
             status_counts["FIXED"] += 1
         else:
             status_counts["STILL_PRESENT"] += 1

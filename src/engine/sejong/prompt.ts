@@ -209,6 +209,8 @@ const VIOLATION_KO: Record<string, string> = {
   number_injected: '원문에 없는 숫자가 들어갔다', number_dropped: '숫자가 빠졌다', quantity_changed: '수량이나 단위가 바뀌었다',
   name_changed: '이름 표기가 바뀌었다', weekday_changed: '요일이 바뀌었다', sentence_dropped: '문장이 빠졌다',
   protected_span_changed: '[보호] 구간이 바뀌었다',
+  banned_word_added: '글쓴이가 쓰지 않기로 한 말이 새로 들어갔다', contract_word_changed: '계약서의 법률 용어나 범위·의무 표현이 바뀌었다',
+  default_check_failed: '원문의 핵심 낱말이나 말투, 문장 구조가 달라졌다',
   josa_mismatch: '조사가 앞말 받침과 맞지 않는다',
   polarity_changed: '긍정·부정이 바뀌었다', modality_changed: '가능·의무·추측 표현이 바뀌었다',
   lexical_polarity_changed: '뜻이 반대인 낱말로 바뀌었다', participant_role_changed: '행위 주체나 대상이 바뀌었다',

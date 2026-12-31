@@ -1,10 +1,11 @@
 """Command line of Super Sejong Engine v2 (DESIGN.md 5.1), spawned by src/engine/sejong/python-adapter.ts.
 
-    sejong_cli.py prepare  --run-dir D [--analyse --input-kind K --strength S --genre G]
+    sejong_cli.py prepare  --run-dir D [--analyse --input-kind K --strength S --genre G] [--rules rules.json]
     sejong_cli.py analyse  --source chunk.txt [--context 01_input.txt] --chunk-index i --chunk-total n
                            --input-kind K --strength S --genre G --out plan.json
     sejong_cli.py check    --plan plan.json --source chunk.txt (--response r.json | --candidate c.txt)
-                           --attempt 1|2 [--base decided-1.txt] --out decided.txt --report check.json
+                           --attempt 1|2 [--base decided-1.txt] [--objections ids.json]
+                           --out decided.txt --report check.json
     sejong_cli.py verify   --before B --after A [--context C] [--attempt 1|2] [--mode edit|rewrite]
                                                                                legacy gate JSON on stdout
     sejong_cli.py finalize --run-dir D --output 03_reassembled.md --report 03_reassembly_report.json
@@ -26,6 +27,11 @@ remains puts the whole document back to the source (DIRECT_TEXT_DOCUMENT_ROLLED_
 sejong.options.strength "rewrite", WP-19) checks that floor per paragraph (rewrite.floor_violations). The reassembly
 report gains warning_codes, rolledBackChunks and a "sejong" block with the document gate (codes and
 counts only).
+
+--rules carries the owner's terms of the job (sejong/terms.py: kept words, banned words, a contract). prepare puts them in
+every plan and in manifest["sejong"]["rules"]; finalize then writes 04_terms_report.json beside the text: the banned words
+that stay, with their sentences. That file holds document text, so it is for the user only and is never logged.
+--objections is a JSON list of sentence ids whose reply the caller's own preservation check refused.
 """
 from __future__ import annotations
 
@@ -36,14 +42,14 @@ from pathlib import Path
 from typing import List, Optional
 
 try:                 # imported as engine_runtime.sejong_cli
-    from .sejong import align, check as check_mod, chunk, config, floor, flow, io, plan as plan_mod, text, verify
+    from .sejong import align, check as check_mod, chunk, config, floor, flow, io, plan as plan_mod, terms, text, verify
     from .sejong import rewrite as rewrite_mod
-    from .sejong.types import ChunkInfo, Options
+    from .sejong.types import ChunkInfo, Options, Rules
 except ImportError:  # executed as a script: engine_runtime/ is sys.path[0] (Windows ._pth: add it)
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from sejong import align, check as check_mod, chunk, config, floor, flow, io, plan as plan_mod, text, verify
+    from sejong import align, check as check_mod, chunk, config, floor, flow, io, plan as plan_mod, terms, text, verify
     from sejong import rewrite as rewrite_mod
-    from sejong.types import ChunkInfo, Options
+    from sejong.types import ChunkInfo, Options, Rules
 
 STRENGTHS = config.STRENGTHS          # normal, medium, strong, very-strong, rewrite (WP-19)
 MODES = ("edit", "rewrite")
@@ -51,6 +57,7 @@ INPUT_KINDS = ("direct-text", "text-file")
 GENRES = ("general", "blog", "essay", "report", "notice", "document")
 PLAN_FILE = "plan-{index:02d}.json"
 DOCUMENT_ROLLBACK = "DIRECT_TEXT_DOCUMENT_ROLLED_BACK"
+TERMS_REPORT = "04_terms_report.json"
 
 
 def _fail(step: str, error: BaseException) -> None:
@@ -75,11 +82,11 @@ def _manifest_document(directory: Path, exclude: Optional[Path] = None):
 
 
 def analyse_chunk(source: Path, *, index: int, total: int, options: Options, flags: config.Flags,
-                  manifest: Optional[dict] = None):
+                  manifest: Optional[dict] = None, rules: Optional[Rules] = None):
     chunk_text = io.read_text(source)
     seam = chunk.seam_ranges(manifest, index) if manifest is not None and total > 1 else None
     info = ChunkInfo(index=index, total=total, source_sha256=plan_mod._sha256(chunk_text), chars=len(chunk_text))
-    return plan_mod.build_plan(chunk_text, options=options, chunk=info, seam=seam, flags=flags)
+    return plan_mod.build_plan(chunk_text, options=options, chunk=info, seam=seam, flags=flags, rules=rules)
 
 
 # --------------------------------------------------------------------------
@@ -90,6 +97,7 @@ def cmd_prepare(args: argparse.Namespace) -> int:
     run = Path(args.run_dir)
     genre = args.genre or flags.genre_default
     try:
+        rules = terms.parse(io.read_json(args.rules)) if args.rules else None
         manifest = chunk.prepare(run, genre=genre)
         for stale in sorted(run.glob("plan-*.json")):
             stale.unlink()
@@ -100,12 +108,14 @@ def cmd_prepare(args: argparse.Namespace) -> int:
             plans = []
             for entry in body:
                 plan = analyse_chunk(run / entry["input_file"], index=entry["index"], total=manifest["chunk_count"],
-                                     options=options, flags=flags, manifest=manifest)
+                                     options=options, flags=flags, manifest=manifest, rules=rules)
                 name = PLAN_FILE.format(index=entry["index"])
                 io.write_plan(run / name, plan)
                 plans.append({"chunk": entry["index"], "file": name, "needsModel": plan.needs_model})
             manifest["sejong"]["plans"] = plans
             manifest["sejong"]["options"] = {"inputKind": options.input_kind, "strength": options.strength}
+            if rules:
+                manifest["sejong"]["rules"] = rules.to_json()
             io.write_json(run / chunk.MANIFEST_FILE, manifest)
     except Exception as error:  # noqa: BLE001 - every failure is exit 1 for the adapter
         _fail("prepare", error)
@@ -154,8 +164,11 @@ def cmd_check(args: argparse.Namespace) -> int:
         else:
             candidate = io.read_text(args.candidate)
         base = io.read_text(args.base) if args.base is not None else None
+        objections = io.read_json(args.objections) if args.objections is not None else []
+        if not isinstance(objections, list) or not all(isinstance(item, str) for item in objections):
+            raise ValueError("objections must be a list of sentence ids")
         outcome = check_mod.check(plan, source, response=response, candidate=candidate, attempt=args.attempt,
-                                  base=base, document=document, flags=config.Flags.from_env())
+                                  base=base, document=document, flags=config.Flags.from_env(), objections=objections)
         io.write_text(args.out, outcome.text)
         io.write_check(args.report, outcome.report)
         report = outcome.report.to_json()
@@ -230,6 +243,9 @@ def finalize(run_dir: Path, output: str, report_name: str, *, flags: Optional[co
                         "floorCodes": floor_codes, "documentRolledBack": rolled_back,
                         "changeRate": round(verify.change_rate(source, result), 3)}
     io.write_json(run_dir / report_name, report)
+    rules = (manifest.get("sejong") or {}).get("rules")
+    if rules:
+        io.write_json(run_dir / TERMS_REPORT, terms.report(result, Rules.from_json(rules)))
     return report
 
 
@@ -255,6 +271,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--input-kind", choices=INPUT_KINDS, default="direct-text")
     p.add_argument("--strength", choices=STRENGTHS, default="medium")
     p.add_argument("--genre", choices=GENRES)
+    p.add_argument("--rules")
     p.set_defaults(run=cmd_prepare)
 
     p = sub.add_parser("analyse")
@@ -275,6 +292,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--candidate")
     p.add_argument("--attempt", type=int, choices=(1, 2), required=True)
     p.add_argument("--base")
+    p.add_argument("--objections")
     p.add_argument("--out", required=True)
     p.add_argument("--report", required=True)
     p.set_defaults(run=cmd_check)

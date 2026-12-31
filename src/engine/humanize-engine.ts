@@ -27,6 +27,7 @@ import type {
 } from "./python-engine.js";
 import type { JobWorkspace } from "./workspace.js";
 import type { ModelSettings } from './model-policy.js';
+import type { RewriteRules } from './rules.js';
 import { sejongFlags } from './sejong/config.js';
 import type { AnalyseOptions, SejongPython } from './sejong/python-adapter.js';
 import type { CheckReport } from './sejong/types.js';
@@ -64,6 +65,8 @@ export interface CodexAdapter {
 
 export interface HumanizeRequest {
   rewriteOptions?: RewriteOptions;
+  /** The owner's terms. Only SejongEngine applies them; callers refuse them for the default engine (rulesProblem). */
+  rules?: RewriteRules;
   settings?: ModelSettings;
   jobId: string;
   workspace: JobWorkspace;

@@ -262,8 +262,9 @@ class ProtectTests(unittest.TestCase):
             ("markdown", "freeze", "["), ("markdown", "freeze", "](http://a.b/c)"), ("footnote", "freeze", "1)"),
             ("footnote", "freeze", "1) 각주 정의.")]
         self.assertEqual(found, expected)
-        # together with the fenced block in test_remaining_kinds this covers every SPAN_KINDS entry
-        self.assertEqual({kind for kind, _, _ in found} | {"code"}, set(types.SPAN_KINDS))
+        # together with the fenced block in test_remaining_kinds this covers every SPAN_KINDS entry but "term",
+        # which only a job with the owner's words has (test_sejong_terms.py)
+        self.assertEqual({kind for kind, _, _ in found} | {"code", "term"}, set(types.SPAN_KINDS))
 
     def test_remaining_kinds_and_policies(self):
         self.assertIn(("code", "freeze", "```\nx = 1\n```"), self.spans("설명.\n```\nx = 1\n```\n끝."))

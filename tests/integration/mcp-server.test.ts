@@ -22,7 +22,7 @@ const preflight = { ready: true as const, nodeVersion: '24.19.0', pythonVersion:
 /** A real portal app with a fake text engine (records each request, answers `rewrite(source)`) and a fake Office
  * engine (answers the bytes `PK-result`). */
 async function portal(rewrite: (source: string) => string = source => source.replace('수행한다', '한다'),
-  options: { gate?: Promise<void>; prepareError?: Error } = {}) {
+  options: { gate?: Promise<void>; prepareError?: Error; env?: NodeJS.ProcessEnv; rulesReport?: Record<string, unknown> } = {}) {
   const root = await makeTestRoot();
   const requests: HumanizeRequest[] = [];
   const queue = new TransformQueue({ maxActive: 1, maxAccepted: 3 });
@@ -31,6 +31,7 @@ async function portal(rewrite: (source: string) => string = source => source.rep
     const source = await readFile(request.workspace.path('01_input.txt'), 'utf8');
     request.onEvent({ type: 'progress', phase: 'transform', current: 1, total: 1, message: '1/1 구간을 다듬는 중입니다.' });
     request.onEvent({ type: 'warning', code: 'CHUNK_RETRY', message: '1번 구간을 더 보수적으로 다시 다듬습니다.' });
+    if (options.rulesReport) request.onEvent({ type: 'rules-report', ...options.rulesReport } as never);
     if (options.gate) await Promise.race([options.gate, new Promise((_, reject) => request.signal.addEventListener('abort', () => reject(new Error('aborted'))))]);
     const finalPath = request.workspace.path('03_reassembled.md');
     await writeFile(finalPath, rewrite(source), 'utf8');
@@ -45,7 +46,7 @@ async function portal(rewrite: (source: string) => string = source => source.rep
       await writeFile(output, 'PK-result');
       return { state: { ...current, status: 'done' }, output, bytes: 9, sha256: '0'.repeat(64), elapsedMs: 1 };
     } } as never;
-  const app = createApp({ config: { ...loadConfig({}, process.cwd()), runtimeRoot: path.join(root, 'jobs'), minFreeBytes: 1 }, queue,
+  const app = createApp({ config: { ...loadConfig(options.env ?? {}, process.cwd()), runtimeRoot: path.join(root, 'jobs'), minFreeBytes: 1 }, queue,
     engine, claudeEngine: engine, documentEngine, preflight, logger: { info() {}, error() {} } });
   const running = await listen(app);
   cleanups.push(async () => { await app.locals.documentStore?.close(); await queue.shutdown(); await close(running.server as Server); await removeTestRoot(root); });
@@ -121,6 +122,69 @@ describe('MCP tools on the portal', () => {
     expect(progress.map(message => message.params.progressToken)).toEqual(progress.map(() => 'p1'));
     expect(progress.map(message => message.params.progress)).toEqual(progress.map((_, index) => index + 1));
     expect(progress.map(message => message.params.message)).toContain('1/1 구간을 다듬는 중입니다.');
+  });
+
+  describe('with the owner terms', () => {
+    const env = { SUPER_SEJONG_ENGINE: 'v2' };
+    const none = { left: [], leftTotal: 0, basis: [], basisTotal: 0, plain: [], plainTotal: 0 };
+
+    it('sends kept and banned words and prints what stays beside the text', async () => {
+      const t = await portal(source => source, { env, rulesReport: { ...none, applied: { keep: 1, ban: 2, contract: 'local', strict: true },
+        left: [{ term: '솔루션', sentence: '솔루션을 고른다.', use: '해결책' }], leftTotal: 3,
+        basis: [{ term: '지체상금', expected: '지연배상금', sentence: '지체상금을 부과한다.' }], basisTotal: 1,
+        plain: [{ term: '익일', plain: '다음 날', sentence: '익일까지 낸다.' }], plainTotal: 1 } });
+      const result = await connect(t.baseUrl).call(1, 'humanize_text', { text: '본사는 솔루션을 고른다.', keep: ['본사'],
+        ban: ['적습니다', { term: '솔루션', use: '해결책' }], contract: 'local' });
+      expect(result.isError).toBeUndefined();
+      expect(t.requests[0]!.rules).toEqual({ version: 1, keep: ['본사'], ban: [{ term: '적습니다' }, { term: '솔루션', use: '해결책' }],
+        contract: 'local', strict: true });
+      expect(result.content[0].text).toBe('본사는 솔루션을 고른다.');
+      const info = result.content[1].text;
+      expect(info).toContain('지킬 낱말 1개, 금지어 2개, 지방계약 용어 잠금');
+      expect(info).toContain('남은 금지어 3곳');
+      expect(info).toContain('- 솔루션 → 해결책: 솔루션을 고른다.');
+      expect(info).toContain('- 지체상금 → 지연배상금: 지체상금을 부과한다.');
+      expect(info).toContain('- 익일 → 다음 날: 익일까지 낸다.');
+    });
+
+    it('reads a rules file and adds the words of the call to it', async () => {
+      const t = await portal(source => source, { env });
+      const file = path.join(t.root, 'words.json'), source = path.join(t.root, '글.txt');
+      await writeFile(file, '\ufeff' + JSON.stringify({ keep: ['본사'], ban: ['솔루션'], strict: false }));
+      await writeFile(source, '본사 글입니다.');
+      const result = await connect(t.baseUrl).call(1, 'humanize_file', { path: source, rulesPath: file, keep: ['현장'] });
+      expect(result.isError).toBeUndefined();
+      expect(t.requests[0]!.rules).toEqual({ version: 1, keep: ['본사', '현장'], ban: [{ term: '솔루션' }], strict: false });
+    });
+
+    it('names a bad rules file or word without repeating it, and refuses rules for Office files', async () => {
+      const t = await portal(source => source, { env });
+      const { call } = connect(t.baseUrl);
+      const file = path.join(t.root, 'broken.json');
+      let id = 10;
+      await writeFile(file, '{"keep": ["비밀회사"');
+      for (const [args, text] of [
+        [{ text: '글입니다.', rulesPath: file }, '규칙 파일'], [{ text: '글입니다.', rulesPath: 'words.json' }, '절대 경로'],
+        [{ text: '글입니다.', rulesPath: path.join(t.root, 'missing.json') }, '규칙 파일'], [{ text: '글입니다.', keep: ['가'] }, '2자 이상'],
+        [{ text: '글입니다.', keep: '본사' }, '목록']
+      ] as const) {
+        const result = await call(id++, 'humanize_text', args);
+        expect(result.isError).toBe(true);
+        expect(result.content[0].text).toContain(text);
+        expect(result.content[0].text).not.toContain('비밀회사');
+      }
+      const office = path.join(t.root, 'report.docx');
+      await writeFile(office, 'PK');
+      expect((await call(2, 'humanize_file', { path: office, keep: ['본사'] })).content[0].text).toContain('TXT·MD');
+      expect(t.requests).toHaveLength(0);
+    });
+
+    it('says so when the portal runs the default engine', async () => {
+      const t = await portal();
+      const result = await connect(t.baseUrl).call(1, 'humanize_text', { text: '글입니다.', keep: ['본사'] });
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain('RULES_UNAVAILABLE');
+    });
   });
 
   it('surfaces a portal refusal with its code', async () => {

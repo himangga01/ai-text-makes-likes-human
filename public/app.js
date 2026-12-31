@@ -10,6 +10,7 @@ import { progressForEvent } from "./progress.js";
 import { desktop, health, transform } from "./transport.js";
 import { createResultDiff } from "./result-diff.js";
 import { isOfficeFile, importDocument, closeDocument, transformDocument, saveDocument } from './document-file.js';
+import { reportSections, rulesFromForm } from "./rules.js";
 import { connectionState, displayMessage, formatElapsed, effortLabel, resolveModelSelection } from './connection-settings.js';
 
 const elements = {
@@ -28,6 +29,14 @@ const elements = {
   rewriteControls: document.querySelector("#rewrite-controls"),
   rewriteOptionList: document.querySelector("#rewrite-option-list"),
   resultStrength: document.querySelector("#result-strength"),
+  rulesControls: document.querySelector("#rules-controls"),
+  rulesKeep: document.querySelector("#rules-keep"),
+  rulesBan: document.querySelector("#rules-ban"),
+  rulesContract: document.querySelector("#rules-contract"),
+  rulesStrict: document.querySelector("#rules-strict"),
+  rulesSummary: document.querySelector("#rules-summary"),
+  rulesNote: document.querySelector("#rules-note"),
+  rulesReport: document.querySelector("#rules-report"),
   resultViewControls: document.querySelector("#result-view-controls"),
   resultModeButtons: [...document.querySelectorAll("[data-result-mode]")],
   changeLegend: document.querySelector("#change-legend"),
@@ -51,7 +60,7 @@ const warnings = new Set();
 const warningPanel = document.querySelector("#warnings-panel");
 const warningList = document.querySelector("#warnings-list");
 
-function clearWarnings() { warnings.clear(); warningList.replaceChildren(); warningPanel.hidden = true; }
+function clearWarnings() { warnings.clear(); warningList.replaceChildren(); warningPanel.hidden = true; clearRulesReport(); }
 function addWarning(message) {
   if (warnings.has(message)) return;
   warnings.add(message);
@@ -110,6 +119,53 @@ try {const saved=JSON.parse(storage.get('humanize-model-settings')??'null');if(s
 if (!desktop) {
   const savedStrength = storage.get("humanize-rewrite-strength");
   if (bundledRewriteOptions.some(option => option.id === savedStrength)) rewriteStrength = savedStrength;
+}
+
+// Only a portal on Super Sejong applies the owner's terms (health.rulesAvailable); elsewhere the form is hidden and unused.
+let rulesAvailable = false;
+const ruleFields = [elements.rulesKeep, elements.rulesBan, elements.rulesContract, elements.rulesStrict];
+const rulesForm = () => ({ keep: elements.rulesKeep.value, ban: elements.rulesBan.value, contract: elements.rulesContract.value, strict: elements.rulesStrict.checked });
+const currentRules = () => rulesAvailable && !officeDocument ? rulesFromForm(rulesForm()) : undefined;
+try {
+  const saved = JSON.parse(storage.get("humanize-rules") ?? "null");
+  if (saved && typeof saved === "object") {
+    elements.rulesKeep.value = String(saved.keep ?? "");
+    elements.rulesBan.value = String(saved.ban ?? "");
+    elements.rulesContract.value = ["national", "local", "private"].includes(saved.contract) ? saved.contract : "";
+    elements.rulesStrict.checked = saved.strict !== false;
+  }
+} catch {}
+for (const field of ruleFields) field.addEventListener("input", () => { storage.set("humanize-rules", JSON.stringify(rulesForm())); refreshControls(); });
+
+function renderRules() {
+  const rules = currentRules();
+  const contract = elements.rulesContract.selectedOptions[0]?.textContent;
+  elements.rulesSummary.textContent = rules ? [rules.keep.length && `지킬 낱말 ${rules.keep.length}개`, rules.ban.length && `금지어 ${rules.ban.length}개`,
+    rules.contract && contract].filter(Boolean).join(" · ") : "";
+  const blocked = Boolean(rules) && rewriteStrength === "rewrite";
+  elements.rulesNote.hidden = !blocked;
+  elements.rulesNote.textContent = blocked ? "'매우 강하게(다시쓰기)'에서는 쓸 수 없어요. 다른 강도를 골라 주세요." : "";
+}
+
+function clearRulesReport() { elements.rulesReport.hidden = true; elements.rulesReport.replaceChildren(); }
+function showRulesReport(report) {
+  const sections = reportSections(report);
+  if (!sections.length) return;
+  const head = document.createElement("strong");
+  head.textContent = "바꾸지 않고 남긴 곳이에요";
+  elements.rulesReport.replaceChildren(head, ...sections.flatMap(section => {
+    const title = document.createElement("h3"); title.textContent = section.title;
+    const list = document.createElement("ul");
+    list.append(...section.items.map(item => {
+      const row = document.createElement("li"), words = document.createElement("b");
+      words.textContent = item.words;
+      row.append(words, ` ${item.sentence}`);
+      return row;
+    }));
+    if (section.rest > 0) { const row = document.createElement("li"); row.textContent = `그 밖에 ${section.rest}곳`; list.append(row); }
+    return [title, list];
+  }));
+  elements.rulesReport.hidden = false;
 }
 
 const resultDiff = createResultDiff({
@@ -381,6 +437,9 @@ function refreshControls() {
   document.querySelector('#refresh-health').disabled=running||checkingHealth;
   document.querySelectorAll('.model-controls select').forEach(select=>{select.disabled=running||importing||checkingHealth;});
   elements.rewriteControls.hidden = !showRewriteControls;
+  elements.rulesControls.hidden = !rulesAvailable || Boolean(officeDocument);
+  ruleFields.forEach(field => { field.disabled = running || importing; });
+  renderRules();
   elements.rewriteOptionList.querySelectorAll("input").forEach(input => { input.disabled = running || importing; });
   elements.fileButton.disabled = running || importing;
   elements.fileInput.disabled = desktop || running || importing;
@@ -438,6 +497,9 @@ function handleEvent(event) {
     case "warning":
       addWarning(event.message);
       break;
+    case "rules-report":
+      showRulesReport(event);
+      break;
     case "done":
       stopElapsed();
       finalText = activeRun?.streamedText ?? "";
@@ -486,7 +548,7 @@ async function startTransform() {
   try {
     const settings={...selections[selectedEngine()]};
     if(officeDocument)await transformDocument(officeDocument,selectedEngine(),controller.signal,handleEvent,settings);
-    else await transform(sourceSnapshot, selectedEngine(), controller.signal, handleEvent,settings,{inputKind,strength});
+    else await transform(sourceSnapshot, selectedEngine(), controller.signal, handleEvent,settings,{inputKind,strength},currentRules());
     if (!runCompleted) throw new Error("완료 응답을 받지 못했습니다. 다시 시도해 주세요.");
   } catch (error) {
     // A cancel click or stream failure after "done" must not discard (or delete) the finished result.
@@ -726,6 +788,7 @@ async function probeHealth(silent) {
     const body = await health();
     const limits=body.inputLimits;
     if(Number.isInteger(limits?.maxInputChars)&&Number.isInteger(limits?.maxTextFileBytes))inputLimits=limits;
+    rulesAvailable=body.rulesAvailable===true;
     const replaced=[];
     // Re-rendering closes an open dropdown and moves focus, so silent polls only do it on change.
     const optionsKey=JSON.stringify([body.modelOptions,body.modelDefaults,body.rewriteOptions]);

@@ -183,6 +183,8 @@ export interface Plan {
   stats: { findingsByTier: Partial<Record<FindingTier, number>>; [key: string]: unknown };
   /** Rewrite mode only. */
   paragraphs?: PlanParagraph[];
+  /** The owner's terms, when the job has any (engine_runtime/sejong/terms.py). */
+  rules?: { keep: string[]; ban: Array<{ term: string; use?: string }>; contract?: 'national' | 'local' | 'private'; strict: boolean };
 }
 
 /* ---------- check report (sejong-check/1) ---------- */

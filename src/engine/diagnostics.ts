@@ -44,6 +44,9 @@ export interface TransformDiagnostics {
   protectedSentences?: number;
   restoredProtectedSentences?: number;
   fullSourceRollbacks?: number;
+  /** Owner terms of the job (engine/rules.ts), counts only: the banned words that stay and the replies the default
+   * preservation check refused. Unset for a job without rules. */
+  ownRules?: { keep: number; ban: number; contract: boolean; strict: boolean; left: number; objections: number };
   /* Super Sejong v2 only (DESIGN 5.2): codes and counts, never text. The legacy engine leaves them unset. */
   /** Engine that produced the delivered text. */
   engine?: "legacy" | "v2";

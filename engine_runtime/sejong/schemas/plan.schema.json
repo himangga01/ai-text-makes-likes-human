@@ -66,6 +66,7 @@
     },
     "needsModel": {"type": "boolean"},
     "paragraphs": {"type": "array", "maxItems": 10000, "items": {"$ref": "#/$defs/paragraph"}},
+    "rules": {"$ref": "#/$defs/rules"},
     "stats": {
       "type": "object", "required": ["findingsByTier"],
       "properties": {
@@ -77,6 +78,23 @@
     }
   },
   "$defs": {
+    "rules": {
+      "$comment": "The owner's terms of the job (engine_runtime/sejong/terms.py); absent when the job has none.",
+      "type": "object", "additionalProperties": false, "required": ["keep", "ban", "strict"],
+      "properties": {
+        "keep": {"type": "array", "maxItems": 300, "uniqueItems": true, "items": {"$ref": "#/$defs/ownWord"}},
+        "ban": {
+          "type": "array", "maxItems": 300,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["term"],
+            "properties": {"term": {"$ref": "#/$defs/ownWord"}, "use": {"type": "string", "minLength": 1, "maxLength": 60}}
+          }
+        },
+        "contract": {"enum": ["national", "local", "private"]},
+        "strict": {"type": "boolean"}
+      }
+    },
+    "ownWord": {"type": "string", "minLength": 2, "maxLength": 60},
     "paragraph": {
       "$comment": "Rewrite mode only (strength rewrite, WP-19): one entry per source paragraph, with the paragraph voice rule of engine_runtime/sejong/rewrite.py.",
       "type": "object", "additionalProperties": false,
@@ -151,7 +169,7 @@
       "type": "object", "additionalProperties": false, "required": ["kind", "start", "end", "policy"],
       "properties": {
         "kind": {"enum": ["quote", "number", "date", "money", "url", "email", "phone", "handle", "hashtag", "name",
-                          "code", "markdown", "heading", "footnote", "cmc", "colloquial", "discourse"]},
+                          "code", "markdown", "heading", "footnote", "cmc", "colloquial", "discourse", "term"]},
         "start": {"$ref": "#/$defs/offset"},
         "end": {"$ref": "#/$defs/offset"},
         "policy": {"enum": ["freeze", "keep-token"]}

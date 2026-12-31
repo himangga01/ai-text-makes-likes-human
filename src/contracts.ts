@@ -1,3 +1,5 @@
+import type { ContractBasis, RulesFindings } from "./engine/rules.js";
+
 export type TransformPhase =
   | "sanitize"
   | "chunk"
@@ -39,6 +41,8 @@ export type TransformEvent =
   | { type: "result-start" }
   | { type: "result-delta"; text: string }
   | { type: "warning"; code: string; message: string }
+  // Sent once per job that carried the owner's terms, before the result. Holds document text: for the user, never logged.
+  | ({ type: "rules-report"; applied: { keep: number; ban: number; contract?: ContractBasis; strict: boolean } } & RulesFindings)
   | {
       type: "done";
       sourceChars: number;

@@ -9,6 +9,7 @@ import type { TransformEvent } from '../../src/contracts.js';
 import { HumanizeEngine } from '../../src/engine/humanize-engine.js';
 import type { ModelSettings } from '../../src/engine/model-policy.js';
 import type { GateResult } from '../../src/engine/python-engine.js';
+import type { RewriteRules, RulesFindings } from '../../src/engine/rules.js';
 import { rollbackReason, SejongEngine, type SejongPythonPort, type SejongWriter } from '../../src/engine/sejong/engine.js';
 import {
   parseSejongManifest, type CheckArgs, type FinalizeReport, type PlanExpectation, type SejongManifest
@@ -39,6 +40,7 @@ interface Script {
   decided?: string[];
   gates?: GateResult[];
   finalize?: Partial<FinalizeReport>;
+  terms?: RulesFindings;
   versions?: Array<typeof VERSION>;
 }
 
@@ -47,9 +49,12 @@ class FakePython implements SejongPythonPort {
   readonly packageRoot = path.join(root, 'engine_runtime', 'sejong');
   readonly checks: Array<CheckArgs & { reply: string }> = [];
   readonly gates: Array<[string, string]> = [];
+  readonly objections: Array<string[] | undefined> = [];
+  rulesFile: string | undefined;
   plan: Plan;
   constructor(private readonly script: Script) { this.plan = script.plan ?? clone(contract.plan); }
-  async prepare(runDir: string): Promise<SejongManifest> {
+  async prepare(runDir: string, _signal?: AbortSignal, opts: { rules?: string } = {}): Promise<SejongManifest> {
+    this.rulesFile = opts.rules === undefined ? undefined : await readFile(opts.rules, 'utf8');
     const manifest = parseSejongManifest(contract.manifest);
     manifest.sejong!.plans = [{ chunk: 1, file: 'plan-01.json', needsModel: this.plan.needsModel }];
     await writeFile(path.join(runDir, 'plan-01.json'), JSON.stringify(this.plan), 'utf8');
@@ -62,6 +67,7 @@ class FakePython implements SejongPythonPort {
   async check(args: CheckArgs): Promise<CheckReport> {
     const call = this.checks.length;
     this.checks.push({ ...args, reply: await readFile(args.response!, 'utf8') });
+    this.objections.push(args.objections === undefined ? undefined : JSON.parse(await readFile(args.objections, 'utf8')));
     await writeFile(args.out, this.script.decided?.[call] ?? `decided ${call + 1}\n`, 'utf8');
     const report = this.script.checks[call];
     if (!report) throw new Error('no scripted check report');
@@ -70,6 +76,9 @@ class FakePython implements SejongPythonPort {
   async verifyDocument(before: string, after: string): Promise<GateResult> {
     this.gates.push([await readFile(before, 'utf8'), await readFile(after, 'utf8')]);
     return this.script.gates?.[this.gates.length - 1] ?? okGate();
+  }
+  async readTermsReport(): Promise<RulesFindings> {
+    return this.script.terms ?? { left: [], leftTotal: 0, basis: [], basisTotal: 0, plain: [], plainTotal: 0 };
   }
   async finalize(runDir: string): Promise<string> {
     const output = path.join(runDir, '03_reassembled.md');
@@ -103,7 +112,7 @@ let outer = '';
 beforeEach(async () => { outer = await makeTestRoot('sejong-engine-unit-'); });
 afterEach(async () => { await removeTestRoot(outer); });
 
-async function run(python: FakePython, writer: StubWriter, options: { versions?: Array<typeof VERSION>; settings?: ModelSettings } = {}) {
+async function run(python: FakePython, writer: StubWriter, options: { versions?: Array<typeof VERSION>; settings?: ModelSettings; rules?: RewriteRules } = {}) {
   const workspace = await JobWorkspace.create(outer, `job-${Math.random().toString(36).slice(2)}`);
   await writeFile(workspace.path('01_input.txt'), contract.source, 'utf8');
   await writeFile(workspace.path('01_chunk_01_input.txt'), contract.source, 'utf8');
@@ -115,7 +124,8 @@ async function run(python: FakePython, writer: StubWriter, options: { versions?:
   const events: TransformEvent[] = [];
   const result = await engine.transform({
     jobId: workspace.jobId, workspace, signal: new AbortController().signal, onEvent: event => events.push(event),
-    rewriteOptions: { inputKind: 'direct-text', strength: 'medium' }, ...(options.settings ? { settings: options.settings } : {})
+    rewriteOptions: { inputKind: 'direct-text', strength: 'medium' }, ...(options.settings ? { settings: options.settings } : {}),
+    ...(options.rules ? { rules: options.rules } : {})
   });
   return { result, events, workspace, output: await readFile(result.finalPath, 'utf8') };
 }
@@ -143,6 +153,51 @@ describe('SejongEngine without a model call', () => {
     expect(events.filter(event => event.type === 'warning')).toHaveLength(1);
     expect(result.diagnostics).toMatchObject({ engine: 'v2', codexCalls: 0, chunksWithoutModelCall: 1, normFixes: 1, retries: 0,
       planRequests: { FIX: 0, SUGGEST: 0, REVIEW: 0 } });
+  });
+});
+
+describe('SejongEngine with the owner terms', () => {
+  const rules: RewriteRules = { version: 1, keep: ['세미나'], ban: [{ term: '왜냐하면' }], strict: true };
+
+  it('hands the rules to prepare and reports what stays, before the result', async () => {
+    const left = [{ term: '왜냐하면', sentence: '왜냐하면 일정이 바뀌었습니다.' }];
+    const python = new FakePython({ checks: [contract.checks.accept], terms: { left, leftTotal: 1, basis: [], basisTotal: 0, plain: [], plainTotal: 0 } });
+    const { events, result } = await run(python, new StubWriter([EMPTY]), { rules });
+    expect(JSON.parse(python.rulesFile!)).toEqual(rules);
+    expect(events.filter(event => event.type === 'rules-report')).toEqual([{ type: 'rules-report',
+      applied: { keep: 1, ban: 1, strict: true }, left, leftTotal: 1, basis: [], basisTotal: 0, plain: [], plainTotal: 0 }]);
+    // Counts only: the job log must not hold the owner's words.
+    expect(result.diagnostics.ownRules).toEqual({ keep: 1, ban: 1, contract: false, strict: true, left: 1, objections: 0 });
+    expect(JSON.stringify(result.diagnostics)).not.toContain('왜냐하면');
+  });
+
+  it('refuses a reply sentence the default check would refuse, unless the check is off', async () => {
+    const bad = reply([{ id: 'R1', text: '날씨가 좋았습니다.' }]);
+    const strict = new FakePython({ checks: [contract.checks.accept] });
+    await run(strict, new StubWriter([bad]), { rules });
+    expect(strict.objections).toEqual([[contract.plan.requests[0]!.sentence]]);
+    const loose = new FakePython({ checks: [contract.checks.accept] });
+    await run(loose, new StubWriter([bad]), { rules: { ...rules, strict: false } });
+    expect(loose.objections).toEqual([undefined]);
+  });
+
+  it('lets a reply replace a noun only when the owner banned it', async () => {
+    const text = contract.source.slice(contract.plan.sentences[1]!.startU16, contract.plan.sentences[1]!.endU16).replace('일정', '계획');
+    const objections = async (ban: RewriteRules['ban']) => {
+      const python = new FakePython({ checks: [contract.checks.accept] });
+      await run(python, new StubWriter([reply([{ id: 'R1', text }])]), { rules: { ...rules, ban } });
+      return python.objections[0];
+    };
+    expect(await objections([{ term: '일정', use: '계획' }])).toEqual([]);
+    expect(await objections([{ term: '왜냐하면' }])).toEqual(['S2']);
+  });
+
+  it('changes nothing for a job without rules', async () => {
+    const python = new FakePython({ checks: [contract.checks.accept] });
+    const { events, result } = await run(python, new StubWriter([EMPTY]));
+    expect([python.rulesFile, python.objections]).toEqual([undefined, [undefined]]);
+    expect(events.some(event => event.type === 'rules-report')).toBe(false);
+    expect(result.diagnostics.ownRules).toBeUndefined();
   });
 });
 
