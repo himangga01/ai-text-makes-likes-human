@@ -1,5 +1,23 @@
 # Works Log
 
+## 2026-12-31 — Deployed main 61c1ab9 (words to keep, banned words, contract word lock)
+
+**Request:** confirm nothing is running, pull main, build, build the skill bridge, restart in recording mode, then check that the web page shows the '지킬 낱말과 금지어' box.
+
+**Incoming.** Five commits, `a8587cb..61c1ab9`, made on another machine: the rules feature, rules on every portal through Super Sejong, the npm Codex path fix on Windows, and the end of Windows app support. `package.json` is unchanged, so no install was needed. The commits do not touch the three personal-line files, so nothing was stashed.
+
+**Check before the pull** (separate worktree of `61c1ab9`, since removed): typecheck clean; 8 related vitest files, 111 passed; `test_sejong_terms` and `test_sejong_text`, 70 OK. The full suites were not run here.
+
+**Deployment (13:54:37).** Idle (0 active, 0 queued) before the pull and again before the restart. Fast-forward, `npm run build`, `build-skill-bridge.mjs`, restart with `SUPER_SEJONG_V2_SHADOW=1`: exit 0, PID 83391 → 66027.
+
+**Checks after the restart:**
+- health ready, `rulesAvailable: true`, engine 2.5.4, documents available, shadow flag set, listener `127.0.0.1:7882` only, external `/` 303 and `/api/status` 401, error log 0 bytes. MCP `humanize_status` reports the new PID and `rulesAvailable`.
+- Live page in a headless browser: the box is visible; both word fields, the contract list and the two-engine check open; no page errors.
+- One real conversion from the page with 1 kept and 2 banned words (Codex, 64 characters): 17.5 s, two calls, `left: 0`. "솔루션" became "해결책", "~을 통해" was removed, "안전관리자" stayed. The first attempt drew a gate warning, so one sentence was retried and the page showed '완료 · 검토 권장'.
+- One conversion without rules over MCP (Claude): 6.6 s, default engine with shadow recording.
+
+**Not tested:** the contract word lock and rules on TXT/MD files with a live model.
+
 ## 2026-12-24 — Engine im-not-ai 2b38e63 (label 2.5.4), 0.5.9, deployed
 
 **Request:** "/Users/wisdom/wisdom_project/im-not-ai 업데이트함 우리 엔진도 업데이트해". The work first stopped at a local branch. Then "ㅇㅇ 모두승인 커푸" approved the merge, the push, the restart and the fork push.
