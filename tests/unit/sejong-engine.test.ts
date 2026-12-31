@@ -357,6 +357,9 @@ describe('engine switch (SUPER_SEJONG_ENGINE)', () => {
       expect(created.engine).toBeInstanceOf(HumanizeEngine);
       expect(created.claudeEngine).toBeInstanceOf(HumanizeEngine);
       expect(created.preflight.engineId).toBeUndefined();
+      // The owner's terms need Super Sejong, so a default portal holds it for the jobs that carry them.
+      expect(created.rulesEngines?.codex).toBeInstanceOf(SejongEngine);
+      expect(created.rulesEngines?.claude).toBeInstanceOf(SejongEngine);
     });
 
   it.each([['v2'], [' V2 ']])('selects SejongEngine for both writers with %j', async value => {

@@ -8,7 +8,8 @@ import express, { type ErrorRequestHandler, type Express } from "express";
 import type { AppConfig } from "./config.js";
 import { EngineError } from "./engine/errors.js";
 import {
-  parseEngineChoice
+  parseEngineChoice,
+  type EngineChoice
 } from "./engine/model-policy.js";
 import {
   type HumanizeRequest,
@@ -48,6 +49,8 @@ export interface AppDependencies {
   queue: TransformQueue;
   engine: HumanizeService;
   claudeEngine?: HumanizeService;
+  /** Engines for jobs with the owner's terms when the portal's own engine cannot apply them (create-runtime.ts). */
+  rulesEngines?: Record<EngineChoice, HumanizeService>;
   preflight: PreflightReport;
   logger?: AppLogger;
   modelCatalog?: ModelCatalogService;
@@ -99,7 +102,8 @@ async function jsonBody(request: express.Request, response: express.Response): P
 }
 
 export function createApp(dependencies: AppDependencies): Express {
-  const { config, queue, engine, claudeEngine, preflight, modelCatalog } = dependencies;
+  const { config, queue, engine, claudeEngine, rulesEngines, preflight, modelCatalog } = dependencies;
+  const rulesAvailable = config.engine === "v2" || rulesEngines !== undefined;
   const logger = dependencies.logger ?? defaultLogger;
   const publicAuth = dependencies.publicAuth ?? new PublicAuth(publicAuthPath(config.runtimeRoot));
   const app = express();
@@ -207,7 +211,6 @@ export function createApp(dependencies: AppDependencies): Express {
     const models = { modelOptions: getModelOptions(), modelDefaults: getModelDefaults(),
       ...(modelCatalog ? { modelCatalog: modelCatalog.status() } : {}) };
     response.setHeader("Cache-Control", "no-store");
-    const rulesAvailable = config.engine === "v2";
     if (!preflight.ready) {
       response.status(503).json({
         status: "degraded",
@@ -307,9 +310,9 @@ export function createApp(dependencies: AppDependencies): Express {
         return;
       }
       // A portal that cannot apply the rules refuses the job: dropping them would return text the owner believes checked.
-      const problem = rulesProblem(body.rules, config.engine, rewriteOptions?.strength);
+      const problem = rulesProblem(body.rules, rulesAvailable ? "v2" : config.engine, rewriteOptions?.strength);
       if (problem) {
-        response.status(400).json({ code: config.engine === "v2" ? "INVALID_RULES" : "RULES_UNAVAILABLE", message: problem });
+        response.status(400).json({ code: rulesAvailable ? "INVALID_RULES" : "RULES_UNAVAILABLE", message: problem });
         return;
       }
       if (request.socket.destroyed) return;
@@ -370,7 +373,7 @@ export function createApp(dependencies: AppDependencies): Express {
             clientController.signal,
             queueSignal
           ]);
-          const result = await selectedEngine.transform({
+          const result = await (body?.rules && rulesEngines ? rulesEngines[engineChoice] : selectedEngine).transform({
             settings,
             rewriteOptions,
             ...(body?.rules ? { rules: body.rules } : {}),

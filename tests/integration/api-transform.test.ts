@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { HumanizeRequest, HumanizeResult } from "../../src/engine/humanize-engine.js";
 import { loadConfig } from "../../src/config.js";
-import { createApp, type AppLogger } from "../../src/app.js";
+import { createApp, type AppDependencies, type AppLogger } from "../../src/app.js";
 import { TransformQueue } from "../../src/queue/transform-queue.js";
 import { EngineError } from "../../src/engine/errors.js";
 import { close, listen } from "../helpers/http-app.js";
@@ -30,7 +30,8 @@ async function createTestApp(
   engine: { transform(request: HumanizeRequest): Promise<HumanizeResult> },
   logger?: AppLogger,
   claudeEngine?: { transform(request: HumanizeRequest): Promise<HumanizeResult> },
-  env: NodeJS.ProcessEnv = {}
+  env: NodeJS.ProcessEnv = {},
+  rulesEngines?: AppDependencies["rulesEngines"]
 ) {
   const outer = await makeTestRoot();
   const config = {
@@ -43,6 +44,7 @@ async function createTestApp(
     queue,
     engine,
     claudeEngine,
+    rulesEngines,
     preflight: ready(),
     logger
   });
@@ -83,6 +85,30 @@ describe("POST /api/transform with the owner terms", () => {
   it("refuses rules a portal on the default engine cannot apply, instead of dropping them", async () => {
     const sent = await send({}, { text: "글입니다.", rules: { keep: ["본사"] } });
     expect([sent.status, JSON.parse(sent.text).code, sent.requests.length]).toEqual([400, "RULES_UNAVAILABLE", 0]);
+  });
+
+  it("runs a job with rules on Super Sejong and every other job on the default engine", async () => {
+    const used: string[] = [];
+    const named = (name: string) => ({ async transform(request: HumanizeRequest): Promise<HumanizeResult> {
+      used.push(`${name}${request.rules ? " with rules" : ""}`);
+      return { finalPath: request.workspace.path("01_input.txt"), sourceChars: 1, outputChars: 1, chunks: 1, warnings: [], diagnostics: {} as never };
+    } });
+    const test = await createTestApp(named("default codex"), { info() {}, error() {} }, named("default claude"), {},
+      { codex: named("sejong codex"), claude: named("sejong claude") });
+    try {
+      for (const engine of ["codex", "claude"]) for (const rules of [undefined, { keep: ["본사"] }]) {
+        const response = await fetch(`${test.baseUrl}/api/transform?engine=${engine}`, { method: "POST",
+          headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "본사 글입니다.", ...(rules ? { rules } : {}) }) });
+        expect(response.status).toBe(200);
+        await response.text();
+      }
+      const refused = await fetch(`${test.baseUrl}/api/transform?inputKind=direct-text&strength=rewrite`, { method: "POST",
+        headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "본사 글입니다.", rules: { keep: ["본사"] } }) });
+      expect([refused.status, (await refused.json()).code]).toEqual([400, "INVALID_RULES"]);
+      const health = await (await fetch(`${test.baseUrl}/api/health`)).json();
+      expect(health.rulesAvailable).toBe(true);
+    } finally { await removeTestRoot(test.outer); }
+    expect(used).toEqual(["default codex", "sejong codex with rules", "default claude", "sejong claude with rules"]);
   });
 
   it("refuses unusable rules, a missing text, a broken body and the paragraph rewrite strength", async () => {
