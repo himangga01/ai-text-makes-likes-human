@@ -38,9 +38,9 @@ stdio MCP support — can call the portal as tools instead of going through the 
 
 ## Rule arguments
 
-`humanize_text` and `humanize_file` (TXT/MD) accept the owner's terms of one job. They need a portal on Super Sejong
-(`SUPER_SEJONG_ENGINE=v2`); any other portal answers `RULES_UNAVAILABLE` instead of ignoring them. `rewrite` strength and
-Office files do not take them yet.
+`humanize_text` and `humanize_file` (TXT/MD) accept the owner's terms of one job. Super Sejong runs
+a job with rules on every portal, whichever engine the portal was started with; an older portal answers
+`RULES_UNAVAILABLE` instead of ignoring them. `rewrite` strength and Office files do not take them yet.
 
 | Argument | Meaning |
 |---|---|

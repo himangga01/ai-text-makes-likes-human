@@ -121,7 +121,8 @@ if (!desktop) {
   if (bundledRewriteOptions.some(option => option.id === savedStrength)) rewriteStrength = savedStrength;
 }
 
-// Only a portal on Super Sejong applies the owner's terms (health.rulesAvailable); elsewhere the form is hidden and unused.
+// health.rulesAvailable: the portal runs jobs with the owner's terms on Super Sejong. An older portal does not, and the
+// form is hidden and unused.
 let rulesAvailable = false;
 const ruleFields = [elements.rulesKeep, elements.rulesBan, elements.rulesContract, elements.rulesStrict];
 const rulesForm = () => ({ keep: elements.rulesKeep.value, ban: elements.rulesBan.value, contract: elements.rulesContract.value, strict: elements.rulesStrict.checked });

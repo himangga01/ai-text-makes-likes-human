@@ -130,7 +130,7 @@
             <label for="rules-ban"><span>금지어</span>
               <textarea id="rules-ban" rows="4" placeholder="솔루션&#10;적습니다 → 기재합니다&#10;~을 통해" aria-describedby="rules-help"></textarea></label>
           </div>
-          <p id="rules-help">한 줄에 하나씩 적어요. 바꿀 말이 있으면 화살표(→) 뒤에 적어요. 낱말은 이 기기에만 저장해요.</p>
+          <p id="rules-help">한 줄에 하나씩 적어요. 바꿀 말이 있으면 화살표(→) 뒤에 적어요. 규칙을 넣은 글은 슈퍼세종엔진이 다듬어요. 낱말은 이 기기에만 저장해요.</p>
           <div class="rules-row">
             <label for="rules-contract">계약서
               <select id="rules-contract">
@@ -279,14 +279,14 @@ tool_timeout_sec = 3600</code></pre>
           </ul>
           <p><code>strength</code>는 <code>normal</code>(기본), <code>medium</code>, <code>strong</code>, <code>very-strong</code>, <code>rewrite</code> 중 하나이고, <code>engine</code>은 <code>codex</code>(기본) 또는 <code>claude</code>입니다. DOCX·PPTX는 보통으로만 다듬으므로 <code>strength</code>를 주면 거절됩니다.</p>
 
-          <p>슈퍼세종엔진으로 켠 포털에서는 <code>keep</code>(지킬 낱말), <code>ban</code>(금지어), <code>contract</code>(<code>national</code>, <code>local</code>, <code>private</code>), <code>rulesPath</code>(규칙 JSON 파일의 절대 경로)도 받습니다. 고치지 못하고 남은 금지어는 결과와 따로 알려 줍니다.</p>
+          <p>규칙으로 <code>keep</code>(지킬 낱말), <code>ban</code>(금지어), <code>contract</code>(<code>national</code>, <code>local</code>, <code>private</code>), <code>rulesPath</code>(규칙 JSON 파일의 절대 경로)도 받습니다. 규칙을 넣은 작업은 슈퍼세종엔진이 처리합니다. 고치지 못하고 남은 금지어는 결과와 따로 알려 줍니다.</p>
 
           <h3>문제가 생겼을 때</h3>
           <ul>
             <li><code>PORTAL_UNREACHABLE</code> — 포털이 꺼져 있거나 <code>HUMANIZE_PORTAL_URL</code>이 틀렸습니다. 포털을 실행하는 PC에서 <code>http://localhost:7882</code>가 열리는지 확인합니다. Windows는 <code>start-portal.cmd</code> 창도 열려 있어야 합니다.</li>
             <li>1분쯤 뒤 AI 도구가 호출을 포기합니다 — 도구의 제한 시간이 변환보다 짧습니다. Codex는 <code>tool_timeout_sec</code>, Claude Code는 <code>MCP_TOOL_TIMEOUT</code>(밀리초)을 늘립니다.</li>
             <li><code>QUEUE_FULL</code> — 이미 3건이 접수되어 있습니다. 대기열이 비면 다시 시도합니다.</li>
-            <li><code>RULES_UNAVAILABLE</code> — 포털이 기본 엔진으로 켜져 있거나 이전 버전입니다. 슈퍼세종엔진으로 다시 켭니다.</li>
+            <li><code>RULES_UNAVAILABLE</code> — 규칙을 모르는 이전 버전 포털입니다. 포털을 업데이트하고 다시 켭니다.</li>
             <li>DOCX·PPTX에서 강도를 거절합니다 — <code>strength</code>를 빼고 다시 호출합니다.</li>
           </ul>
           <p class="mcp-more">더 자세한 내용은 저장소의 <code>docs/mcp.md</code>를 참고해 주세요.</p>

@@ -25,6 +25,9 @@ export interface ProductionRuntime {
   documentEngine: DocumentEngine;
   engine: TextEngine;
   claudeEngine?: TextEngine;
+  /** Super Sejong beside the default engine: it runs the jobs that carry the owner's terms, which the default engine
+   * cannot apply. Unset when every job already runs on Super Sejong. */
+  rulesEngines?: Record<EngineChoice, TextEngine>;
   queue: TransformQueue;
   preflight: PreflightReport;
   modelCatalog: ModelCatalogService;
@@ -123,6 +126,7 @@ export async function createProductionRuntime(
       v2Shadow
     }),
     claudeEngine,
+    rulesEngines: sejongEngines(config, runner, { codex: codexSemaphore, claude: claudeSemaphore }),
     queue: new TransformQueue({
       maxActive: config.maxActiveJobs,
       maxAccepted: config.maxAcceptedJobs
@@ -133,14 +137,12 @@ export async function createProductionRuntime(
 }
 
 /** Super Sejong v2 wiring: the same writer CLIs, given ready prompts (runPrompt) and the v2 response schema;
- * no vendor rulebook is read. */
-function createSejongRuntime(
+ * no vendor rulebook is read. The permit pools cap how many CLI calls of one provider run at once. */
+function sejongEngines(
   config: AppConfig,
   runner: CommandRunner,
-  preflight: PreflightReport,
-  refreshHealth: () => Promise<PreflightReport>,
-  modelCatalog: ModelCatalogService
-): ProductionRuntime {
+  permitPools: Record<EngineChoice, CodexSemaphore>
+): Record<EngineChoice, SejongEngine> {
   // SejongPython takes the engine_runtime directory (sejong_cli.py lives beside the sejong package).
   const python = new SejongPython({
     pythonCommand: config.pythonCommand,
@@ -153,27 +155,42 @@ function createSejongRuntime(
     schemaPath,
     timeoutMs: config.chunkTimeoutMs,
     runner,
-    permitPool: new CodexSemaphore(2)
+    permitPool: permitPools.codex
   });
   const claude = new ClaudeRunner({
     claudeCommand: config.claudeCommand,
     schemaPath,
     timeoutMs: config.chunkTimeoutMs,
     runner,
-    permitPool: new CodexSemaphore(2)
+    permitPool: permitPools.claude
   });
   return {
-    refreshHealth,
-    documentEngine: new DocumentEngine(config, runner),
-    engine: new SejongEngine({ python, writer: codex, schemaPath, chunkConcurrency: config.chunkConcurrency }),
-    claudeEngine: new SejongEngine({
+    codex: new SejongEngine({ python, writer: codex, schemaPath, chunkConcurrency: config.chunkConcurrency }),
+    claude: new SejongEngine({
       python,
       writer: claude,
       schemaPath,
       chunkConcurrency: config.chunkConcurrency,
       model: CLAUDE_MODEL,
       reasoningEffort: CLAUDE_REASONING_EFFORT
-    }),
+    })
+  };
+}
+
+/** A portal started with SUPER_SEJONG_ENGINE=v2: every job runs on Super Sejong. */
+function createSejongRuntime(
+  config: AppConfig,
+  runner: CommandRunner,
+  preflight: PreflightReport,
+  refreshHealth: () => Promise<PreflightReport>,
+  modelCatalog: ModelCatalogService
+): ProductionRuntime {
+  const engines = sejongEngines(config, runner, { codex: new CodexSemaphore(2), claude: new CodexSemaphore(2) });
+  return {
+    refreshHealth,
+    documentEngine: new DocumentEngine(config, runner),
+    engine: engines.codex,
+    claudeEngine: engines.claude,
     queue: new TransformQueue({
       maxActive: config.maxActiveJobs,
       maxAccepted: config.maxAcceptedJobs

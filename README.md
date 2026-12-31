@@ -1,13 +1,13 @@
 # 한국어 문장 다듬기
 
-PC에 설치·로그인된 **Claude Code 또는 Codex CLI**와 Humanize KR 규칙으로 한국어 문체를 다듬습니다. Windows portable 앱, Claude·Codex 윤문 스킬, 기존 웹 포털을 제공합니다.
+PC에 설치·로그인된 **Claude Code 또는 Codex CLI**와 Humanize KR 규칙으로 한국어 문체를 다듬습니다. 웹 포털(Windows·Mac), Claude·Codex 윤문 스킬, MCP 서버를 제공합니다.
 
-- **Windows 앱:** `release/HumanizeKR-0.5.0-win-x64-self-signed.exe`를 실행하고 Claude Code·Codex 중 사용할 엔진을 선택합니다. 앱에 Electron과 Python이 포함되어 있어 앱용 Node.js·Python 설치나 포털 실행이 필요하지 않습니다.
 - **Claude·Codex 스킬:** `release/`의 호스트별 ZIP 또는 설치 도우미로 `humanize-kr`를 추가합니다. `/humanize-kr` 또는 `$humanize-kr`로 현재 세션에서 윤문합니다.
 - **웹 포털:** 서버 PC에서는 `http://localhost:7882`로 열고, 다른 기기에서는 비밀번호를 거는 [외부 주소](#외부-주소로-열기-cloudflare-tunnel)로 엽니다. Windows에서는 아래 설정과 `start-portal.cmd`를 사용합니다.
 - **MCP 서버:** Claude Code·Codex 같은 MCP 클라이언트가 포털을 도구(`humanize_text`·`humanize_file`·`humanize_status`)로 부릅니다. 등록과 사용법은 [MCP 서버로 쓰기](#mcp-서버로-쓰기)에 있습니다.
+- **Windows 앱:** 2026-12-31부터 지원하지 않습니다. 웹 포털을 사용해 주세요. 새 기능과 수정은 앱에 넣지 않습니다.
 
-앱 실행·스킬 설치·개발 빌드 안내는 [docs/desktop.md](docs/desktop.md)에 있습니다. EXE와 ZIP은 빌드 산출물이므로 Git 소스 이력에 포함하지 않습니다.
+스킬 설치와 개발 빌드 안내는 [docs/desktop.md](docs/desktop.md)에 있습니다. EXE와 ZIP은 빌드 산출물이므로 Git 소스 이력에 포함하지 않습니다.
 
 현재 소스의 구조와 제약은 [코드 분석](docs/code-analysis.md), 사용 흐름과 운영 범위는 [서비스 분석](docs/service-analysis.md)에 정리했습니다(2026-10-03 검토 작업 트리 기준). 소스·운영 서버·EXE·설치된 스킬은 갱신 시점이 다를 수 있으므로 버전명만으로 같은 코드라고 판단하지 않습니다. 0.5.0의 EXE와 스킬 ZIP은 Windows PC에서 빌드합니다([재빌드 계획](docs/plans/2026-10-10-windows-skill-zip-rebuild.md)). 변경 내역은 [0.5.0 릴리스 노트](docs/releases/0.5.0.md)에 있습니다.
 
@@ -41,7 +41,7 @@ PC에 설치·로그인된 **Claude Code 또는 Codex CLI**와 Humanize KR 규�
 
 ### 지킬 낱말, 금지어, 계약 용어 잠금
 
-슈퍼세종엔진으로 켠 포털에서는 작업마다 규칙을 함께 보낼 수 있습니다. 웹 화면의 '지킬 낱말과 금지어'와 MCP 도구에서 쓰며, 직접 입력한 글과 TXT·MD 파일에 적용됩니다. DOCX·PPTX, 스킬, '매우 강하게(다시쓰기)'에서는 아직 쓸 수 없습니다.
+작업마다 규칙을 함께 보낼 수 있습니다. 포털을 어느 엔진으로 켰든 규칙을 넣은 작업은 슈퍼세종엔진이 처리하고, 규칙이 없는 작업은 켤 때 정한 엔진이 처리합니다. 웹 화면의 '지킬 낱말과 금지어'와 MCP 도구에서 쓰며, 직접 입력한 글과 TXT·MD 파일에 적용됩니다. DOCX·PPTX, 스킬, '매우 강하게(다시쓰기)'에서는 아직 쓸 수 없습니다.
 
 | 규칙 | 하는 일 |
 |---|---|
@@ -50,7 +50,7 @@ PC에 설치·로그인된 **Claude Code 또는 Codex CLI**와 Humanize KR 규�
 | 계약서 | 국가계약, 지방계약, 민간 계약 중 하나를 고릅니다. 맞춤법과 금지어만 고치고, 계약 용어와 의무·범위·기한 표현의 개수와 순서가 원문과 같아야 통과합니다. 용어는 [계약 용어 조사](docs/research/2026-12-31-contract-terms/README.md)에서 가져옵니다. |
 | 두 엔진 검사 | 기존 엔진의 보존 검사도 함께 적용합니다(기본값). 놓치는 오류가 줄지만 괜찮은 수정이 막힐 때도 있어 끌 수 있습니다. |
 
-남은 금지어, 다른 법의 계약 용어(국가계약의 '지체상금'과 지방계약의 '지연배상금' 등), 쉬운 말이 있는 계약 용어는 바꾸지 않고 결과와 따로 보여 줍니다. 작업 로그에는 개수만 남고 낱말은 남지 않습니다. 기존 엔진으로 켠 포털에 규칙을 보내면 규칙을 빼고 처리하지 않고 `RULES_UNAVAILABLE`로 거절합니다.
+남은 금지어, 다른 법의 계약 용어(국가계약의 '지체상금'과 지방계약의 '지연배상금' 등), 쉬운 말이 있는 계약 용어는 바꾸지 않고 결과와 따로 보여 줍니다. 작업 로그에는 개수만 남고 낱말은 남지 않습니다. 규칙을 모르는 이전 버전 포털에 MCP로 규칙을 보내면 규칙을 빼고 처리하지 않고 `RULES_UNAVAILABLE`로 거절합니다.
 
 "오백만 원"처럼 한글로 쓴 금액과 수는 규칙이 없어도 숫자와 같은 값으로 비교합니다.
 
