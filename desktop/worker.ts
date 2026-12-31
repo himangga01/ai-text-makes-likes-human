@@ -13,6 +13,7 @@ import { ArtifactStore } from '../src/documents/artifact-store.js';
 import { getModelDefaults, getModelOptions, type ModelSettings } from '../src/engine/model-policy.js';
 import { parseRequestModelSettings } from '../src/runtime/model-catalog.js';
 import { INPUT_LIMITS, MAX_INPUT_CHARS, inputChars } from '../src/engine/input-limits.js';
+import { parseRules } from '../src/engine/rules.js';
 
 const port = (process as typeof process & { parentPort: { on(name: string, listener: (message: { data: any }) => void): void; postMessage(data: unknown): void } }).parentPort;
 const root = process.env.HUMANIZE_RESOURCE_ROOT!;
@@ -76,11 +77,12 @@ async function modelSettings(services: Awaited<ReturnType<typeof runtime>>, engi
   try { return await parseRequestModelSettings(services.modelCatalog, engine, settings?.model, settings?.effort); }
   catch { throw new EngineError("MODEL_UNAVAILABLE", true, "Model settings are not in the CLI model list"); }
 }
-async function transform(id: string, input: { text: string; engine: string; commands: Record<string, string>; inputKind?:unknown; strength?:unknown; settings?:ModelSettings }, signal: AbortSignal) {
+async function transform(id: string, input: { text: string; engine: string; commands: Record<string, string>; inputKind?:unknown; strength?:unknown; rules?:unknown; settings?:ModelSettings }, signal: AbortSignal) {
   let workspace: JobWorkspace | undefined;
   const startedAt = Date.now();
   try {
     const rewriteOptions = parseRewriteOptions(input.inputKind,input.strength);
+    const rules = parseRules(input.rules);
     const engineChoice = parseEngineChoice(input.engine);
     if (!engineChoice || typeof input.text !== "string" || !input.text.trim()) throw new EngineError("EMPTY_INPUT", false, "Empty input");
     if (inputChars(input.text) > MAX_INPUT_CHARS) throw new EngineError("INPUT_TOO_LARGE", false, "Input exceeds the character limit");
@@ -92,7 +94,7 @@ async function transform(id: string, input: { text: string; engine: string; comm
     workspace = await JobWorkspace.create(jobs, id);
     await writeFile(workspace.path("01_input.txt"), input.text.replace(/\r\n?/g, "\n"), "utf8");
     const engine = engineChoice === "claude" ? services.claudeEngine! : services.engine;
-    const result = await engine.transform({ jobId: id, workspace, signal, settings, rewriteOptions, onEvent: value => event(id, value) });
+    const result = await engine.transform({ jobId: id, workspace, signal, settings, rewriteOptions, ...(rules ? { rules } : {}), onEvent: value => event(id, value) });
     if (signal.aborted) throw new EngineError("CLIENT_ABORTED", true, "Cancelled");
     const text = await readFile(result.finalPath, "utf8");
     event(id, { type: "result-start" });
@@ -134,6 +136,7 @@ port.on("message", ({ data }) => {
       await services.modelCatalog?.whenInitialized();
       respond({ status: services.preflight.ready ? "ready" : "degraded", ...services.preflight,
         rewriteOptions: REWRITE_OPTIONS,
+        rulesAvailable: loadConfig(process.env, root).engine === 'v2',
         modelOptions: getModelOptions(), modelDefaults: getModelDefaults(),
         ...(services.modelCatalog ? { modelCatalog: services.modelCatalog.status() } : {}),
         inputLimits: INPUT_LIMITS, checkedAt:new Date().toISOString(),

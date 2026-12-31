@@ -14,8 +14,8 @@ stdio MCP support — can call the portal as tools instead of going through the 
 
 | Tool | Arguments | Result |
 |---|---|---|
-| `humanize_text` | `text` (required, ≤100,000 chars), `strength`, `engine`, `model`, `effort` | The verified rewritten text, then a short report: strength, chunks, time and the portal's warnings. |
-| `humanize_file` | `path` (required, absolute; `.txt` `.md` `.docx` `.pptx`), `outputPath`, `strength`, `engine`, `model`, `effort` | Writes a new file next to the source (`<name>-humanized.<ext>`, then `-2`, `-3`…) or at `outputPath`, and reports where. The source file is never changed and no existing file is overwritten. |
+| `humanize_text` | `text` (required, ≤100,000 chars), `strength`, `engine`, `model`, `effort`, the rule arguments | The verified rewritten text, then a short report: strength, chunks, time and the portal's warnings. |
+| `humanize_file` | `path` (required, absolute; `.txt` `.md` `.docx` `.pptx`), `outputPath`, `strength`, `engine`, `model`, `effort`, the rule arguments (TXT/MD only) | Writes a new file next to the source (`<name>-humanized.<ext>`, then `-2`, `-3`…) or at `outputPath`, and reports where. The source file is never changed and no existing file is overwritten. |
 | `humanize_status` | none | The portal's health: readiness, CLIs, strength descriptions, model options and defaults, input limits, queue. |
 
 - `strength`: `normal` (default), `medium`, `strong`, `very-strong`, `rewrite`. It applies to text and TXT/MD files.
@@ -35,6 +35,28 @@ stdio MCP support — can call the portal as tools instead of going through the 
   the client aborts the portal job.
 - Tool failures come back as tool errors (`isError: true`) with the portal's message and code, for example
   `INVALID_MODEL_SETTINGS`, `QUEUE_FULL`, `DOCUMENT_TOO_LARGE` or `PORTAL_UNREACHABLE`.
+
+## Rule arguments
+
+`humanize_text` and `humanize_file` (TXT/MD) accept the owner's terms of one job. They need a portal on Super Sejong
+(`SUPER_SEJONG_ENGINE=v2`); any other portal answers `RULES_UNAVAILABLE` instead of ignoring them. `rewrite` strength and
+Office files do not take them yet.
+
+| Argument | Meaning |
+|---|---|
+| `keep` | Words that must stay as written (names, terms shared between documents). A sentence that lost one is retried once, then put back. |
+| `ban` | Words not to use: a string (`"솔루션"`, or `"적습니다 → 기재합니다"` with the word to use instead), or `{"term": "적습니다", "use": "기재합니다"}`. `"~을 통해"` matches after another word. Requested at every strength; a reply that adds a banned word is refused. A banned word also matches at the start of a longer word (`실시` in `실시계획`), so put fixed compounds such as `실시계획` or `수시 위험성평가` in `keep`. |
+| `contract` | `national`, `local` or `private` (국가계약, 지방계약, 민간 계약). Only corrections and banned words are requested, and every sentence must keep the number and order of its legal words. |
+| `strict` | Default `true`: a reply sentence must also pass the default engine's preservation check. |
+| `rulesPath` | Absolute path of a JSON file with these four fields. `keep` and `ban` of the call are added to the file's lists; `contract` and `strict` of the call win. |
+
+At most 300 words per list, 2 to 60 characters each (`use` may be one character). The report after the text lists what was
+**not** changed: banned words that stay, terms of the other contract law, and contract terms with an official plain
+wording. Keep a rules file with company or person names outside this public repository. The portal's log holds counts only.
+
+```json
+{ "keep": ["본사", "안전관리자"], "ban": ["솔루션", { "term": "적습니다", "use": "기재합니다" }, "~을 통해"], "strict": true }
+```
 
 ## Register the server
 

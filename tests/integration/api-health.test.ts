@@ -76,6 +76,7 @@ describe("GET /api/health", () => {
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({
         rewriteOptions: expect.arrayContaining([{id:'very-strong',label:'매우 강하게',description:expect.any(String)}]),
+        rulesAvailable: false,
         modelOptions: FALLBACK_MODEL_OPTIONS,
         modelDefaults: { codex: { model: 'gpt-6.2-sol', effort: 'high' }, claude: { model: 'claude-opus-5-6', effort: 'xhigh' } },
         inputLimits: { maxInputChars: 100000, maxTextFileBytes: 1048576 },
@@ -139,6 +140,7 @@ describe("GET /api/health", () => {
       const body = await response.json();
       expect(body).toEqual({
         rewriteOptions: expect.arrayContaining([{id:'very-strong',label:'매우 강하게',description:expect.any(String)}]),
+        rulesAvailable: false,
         modelOptions: FALLBACK_MODEL_OPTIONS,
         modelDefaults: { codex: { model: 'gpt-6.2-sol', effort: 'high' }, claude: { model: 'claude-opus-5-6', effort: 'xhigh' } },
         inputLimits: { maxInputChars: 100000, maxTextFileBytes: 1048576 },

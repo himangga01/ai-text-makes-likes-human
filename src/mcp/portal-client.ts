@@ -2,6 +2,7 @@ import http from 'node:http';
 import https from 'node:https';
 import { Readable } from 'node:stream';
 import type { TransformEvent } from '../contracts.js';
+import type { RewriteRules } from '../engine/rules.js';
 
 /** HTTP client of the portal on this computer for the MCP server: the portal's queue, engines and checks do the work, so an MCP
  * job is exactly a web job (same NDJSON events, same Office upload → transform → result → delete lifecycle). */
@@ -13,7 +14,8 @@ export class PortalError extends Error {
   constructor(readonly code: string, message: string) { super(message); }
 }
 
-export interface TextResult { text: string; warnings: string[]; sourceChars: number; outputChars: number; chunks: number; elapsedMs: number }
+export type RulesReport = Omit<Extract<TransformEvent, { type: 'rules-report' }>, 'type'>;
+export interface TextResult { text: string; rules?: RulesReport; warnings: string[]; sourceChars: number; outputChars: number; chunks: number; elapsedMs: number }
 export interface DocumentResult { bytes: Uint8Array; name: string; format: 'docx' | 'pptx'; warnings: string[]; chunks: number; elapsedMs: number }
 
 export class PortalClient {
@@ -26,20 +28,26 @@ export class PortalClient {
     return await response.json() as Record<string, unknown>;
   }
 
-  async transformText(text: string, options: JobOptions & { inputKind: 'direct-text' | 'text-file'; strength: string },
+  async transformText(text: string, options: JobOptions & { inputKind: 'direct-text' | 'text-file'; strength: string; rules?: RewriteRules },
     progress: Progress, signal?: AbortSignal): Promise<TextResult> {
     const query = jobQuery(options, { inputKind: options.inputKind, strength: options.strength });
+    // Only a job with rules is sent as JSON: an older portal answers 415 to it instead of ignoring the rules.
+    const { rules } = options;
     const response = await this.request(`/api/transform?${query}`, {
-      method: 'POST', headers: { 'content-type': 'text/plain; charset=utf-8' }, body: text, signal });
+      method: 'POST', signal, headers: { 'content-type': rules ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8' },
+      body: rules ? JSON.stringify({ text, rules }) : text });
+    if (rules && response.status === 415) throw new PortalError('RULES_UNAVAILABLE', '이 포털은 지킬 낱말과 금지어를 지원하지 않는 버전입니다. 포털을 업데이트해 주세요.');
     if (!response.ok) throw await failure(response);
     let output = '';
+    let found: RulesReport | undefined;
     const warnings: string[] = [];
     const done = await readEvents(response, event => {
       if (event.type === 'result-delta') output += event.text;
       else if (event.type === 'warning') warnings.push(event.message);
+      else if (event.type === 'rules-report') { const { type: _type, ...rest } = event; found = rest; }
       else report(event, progress);
     });
-    return { text: output, warnings, sourceChars: done.sourceChars, outputChars: done.outputChars, chunks: done.chunks, elapsedMs: done.elapsedMs };
+    return { text: output, ...(found ? { rules: found } : {}), warnings, sourceChars: done.sourceChars, outputChars: done.outputChars, chunks: done.chunks, elapsedMs: done.elapsedMs };
   }
 
   async transformDocument(bytes: Uint8Array, fileName: string, options: JobOptions, progress: Progress,

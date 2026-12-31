@@ -26,6 +26,7 @@ Kinds (types.SPAN_KINDS) and detection, in the priority used when freeze spans o
               "3만 원" is already a number span and keeps that kind (the WP-0 plan fixtures)
   handle      @name ; hashtag #태그
   name        Latin name/acronym token and Han run (workflow._NAME_TOKEN)
+  term        a word the owner told the engine to keep (terms.keep_spans; only when the job has rules)
   cmc         ㅋㅋ ㅎㅎ ㅠㅠ ^^ ~ !! ?? emoji (text.CMC_RE); a range tilde (3~5, 9시~오후, " ~ " between
               two words) is not CMC                                          keep-token
   colloquial  할께-family spellings (an eojeol whose ㄹ-final syllable is followed by 께/꺼/껄/껀:
@@ -51,6 +52,7 @@ from bisect import bisect_right
 from collections import Counter
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
+from . import terms as TM
 from . import text as T
 from .types import Document, Span, Unit
 
@@ -62,7 +64,7 @@ except (ImportError, ValueError):      # imported as sejong.protect with engine_
 FREEZE = "freeze"
 KEEP = "keep-token"
 FREEZE_PRIORITY = ("code", "url", "email", "quote", "footnote", "heading", "markdown", "phone", "date",
-                   "number", "money", "handle", "hashtag", "name")
+                   "number", "money", "handle", "hashtag", "name", "term")
 KEEP_KINDS = ("cmc", "colloquial", "discourse")
 OPT_IN_KINDS = ("colloquial", "discourse")     # FIX targets under SUPER_SEJONG_FIX_COLLOQUIAL=1
 # Kinds compared without whitespace by freeze_intact: "3만 원" -> "3만원" is a spacing change of the
@@ -427,9 +429,9 @@ def _drop_covered(freeze: List[Span], keep: List[Tuple[int, int, str]]) -> List[
 # --------------------------------------------------------------------------
 # public API
 # --------------------------------------------------------------------------
-def protected_spans(doc: Document, *, fix_colloquial: bool = False) -> List[Span]:
+def protected_spans(doc: Document, *, fix_colloquial: bool = False, keep_words: Sequence[str] = ()) -> List[Span]:
     """Protected spans of a segmented document, sorted by start; freeze spans never overlap each
-    other, and keep-token spans never overlap any span."""
+    other, and keep-token spans never overlap any span. `keep_words` are the owner's words (terms.py)."""
     text = doc.text
     urls, emails = _url_email_spans(text)
     freeze: List[Tuple[int, int, str]] = []
@@ -440,6 +442,7 @@ def protected_spans(doc: Document, *, fix_colloquial: bool = False) -> List[Span
         ("date", [m.span() for m in _DATE.finditer(text)]), ("money", _money_spans(text)),
         ("number", _number_spans(text)), ("handle", [m.span() for m in _HANDLE.finditer(text)]),
         ("hashtag", [m.span() for m in _HASHTAG.finditer(text)]), ("name", _name_spans(text)),
+        ("term", TM.keep_spans(text, keep_words)),
     )
     for kind, spans in detectors:
         freeze.extend((a, b, kind) for a, b in spans)

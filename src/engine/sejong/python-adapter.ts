@@ -15,6 +15,7 @@ import type { CommandResult, CommandRunner } from '../../process/command-runner.
 import { EngineError } from '../errors.js';
 import type { ChunkEntry, ChunkManifest, GateResult } from '../python-engine.js';
 import type { RewriteOptions, RewriteStrength } from '../rewrite-policy.js';
+import type { RulesFindings } from '../rules.js';
 import {
   CHECK_SCHEMA, isSejongCode, LEGACY_REASONS, PLAN_SCHEMA, SEJONG_GENRES,
   type CheckReport, type GatePolicy, type Plan, type SejongGenre
@@ -65,6 +66,8 @@ export interface CheckArgs {
   attempt: 1 | 2;
   /** Attempt 2: the decided text of attempt 1. */
   base?: string;
+  /** JSON list of sentence ids whose reply the default preservation check refused (jobs with rules only). */
+  objections?: string;
   /** Decided chunk text written by the CLI. */
   out: string;
   /** Check report written by the CLI. */
@@ -515,6 +518,25 @@ export function parseFinalizeReport(value: unknown): FinalizeReport {
   };
 }
 
+/** 04_terms_report.json (engine_runtime/sejong/terms.py report). */
+export function parseTermsReport(value: unknown): RulesFindings {
+  const root = record(value, 'terms report');
+  const entries = <K extends string>(field: string, required: readonly K[], optional: readonly string[] = []) => {
+    const items = root[field];
+    if (!Array.isArray(items) || items.length > 50) throw invalid(`terms report.${field} must be a bounded list`);
+    return items.map((raw, offset) => {
+      const item = record(raw, `terms report.${field}[${offset}]`);
+      return Object.fromEntries([...required, ...optional.filter(key => item[key] !== undefined)]
+        .map(key => [key, text(item[key], `terms report.${field}[${offset}].${key}`)])) as Record<K, string>;
+    });
+  };
+  return {
+    left: entries('left', ['term', 'sentence'], ['use']), leftTotal: integer(root.leftTotal, 'terms report.leftTotal'),
+    basis: entries('basis', ['term', 'expected', 'sentence']), basisTotal: integer(root.basisTotal, 'terms report.basisTotal'),
+    plain: entries('plain', ['term', 'plain', 'sentence']), plainTotal: integer(root.plainTotal, 'terms report.plainTotal')
+  };
+}
+
 /** The chunk, total and options a plan must carry (checked by analyse and readPlan). */
 export interface PlanExpectation extends AnalyseOptions {
   chunkIndex: number;
@@ -623,12 +645,13 @@ export class SejongPython {
     if (result.exitCode !== 0) throw invalid(`Sejong ${step} exited with an unexpected code`);
   }
 
-  async prepare(runDir: string, signal: AbortSignal, opts: { analyse?: AnalyseOptions } = {}): Promise<SejongManifest> {
+  async prepare(runDir: string, signal: AbortSignal, opts: { analyse?: AnalyseOptions; rules?: string } = {}): Promise<SejongManifest> {
     const dir = path.resolve(runDir);
     const analyse = opts.analyse
       ? ['--analyse', '--input-kind', opts.analyse.inputKind, '--strength', opts.analyse.strength, '--genre', opts.analyse.genre]
       : [];
-    this.requireSuccess('prepare', await this.run('prepare', ['--run-dir', dir, ...analyse], dir, signal));
+    const rules = opts.rules === undefined ? [] : ['--rules', path.resolve(opts.rules)];
+    this.requireSuccess('prepare', await this.run('prepare', ['--run-dir', dir, ...analyse, ...rules], dir, signal));
     return parseSejongManifest(await this.readJson(path.join(dir, 'chunk_manifest.json'), 'chunk manifest'));
   }
 
@@ -671,6 +694,7 @@ export class SejongPython {
       ...(args.response !== undefined ? ['--response', path.resolve(args.response)] : ['--candidate', path.resolve(args.candidate!)]),
       '--attempt', String(args.attempt),
       ...(args.base !== undefined ? ['--base', path.resolve(args.base)] : []),
+      ...(args.objections !== undefined ? ['--objections', path.resolve(args.objections)] : []),
       '--out', path.resolve(args.out), '--report', report
     ], path.dirname(source), signal);
     if (![0, 1, 2, 3].includes(result.exitCode)) throw invalid('Unexpected Sejong check exit code');
@@ -745,6 +769,11 @@ export class SejongPython {
       throw invalid('Reassembled output is missing', error);
     }
     return output;
+  }
+
+  /** The owner-terms list finalize wrote for a job with rules. It holds document text: for the user, never logged. */
+  async readTermsReport(runDir: string): Promise<RulesFindings> {
+    return parseTermsReport(await this.readJson(path.join(path.resolve(runDir), '04_terms_report.json'), 'terms report'));
   }
 
   /** The report finalize wrote next to the reassembled text. */

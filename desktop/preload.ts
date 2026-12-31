@@ -8,7 +8,7 @@ contextBridge.exposeInMainWorld("humanizeDesktop", {
   selectRewriteStrength: (strength: string) => ipcRenderer.invoke('humanize:select-rewrite-strength',strength),
   chooseCli: (engine: string) => ipcRenderer.invoke("humanize:choose-cli", engine),
   resetCli: (engine: string) => ipcRenderer.invoke("humanize:reset-cli", engine),
-  transform: (input: { text: string; engine: string; inputKind?: string; strength?: string; settings?: {model:string;effort:string} }) => ipcRenderer.invoke("humanize:transform", input),
+  transform: (input: { text: string; engine: string; inputKind?: string; strength?: string; settings?: {model:string;effort:string}; rules?: unknown }) => ipcRenderer.invoke("humanize:transform", input),
   cancel: () => ipcRenderer.invoke("humanize:cancel"),
   openText: () => ipcRenderer.invoke("humanize:open-text"),
   commitSource: (sourceToken: string) => ipcRenderer.invoke("humanize:commit-source", { sourceToken }),

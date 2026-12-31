@@ -56,7 +56,8 @@ SEVERITIES = get_args(Severity)
 SENTENCE_STATUSES = get_args(SentenceStatus)
 GATE_POLICIES = get_args(GatePolicy)
 SPAN_KINDS = ("quote", "number", "date", "money", "url", "email", "phone", "handle", "hashtag", "name",
-              "code", "markdown", "heading", "footnote", "cmc", "colloquial", "discourse")
+              "code", "markdown", "heading", "footnote", "cmc", "colloquial", "discourse",
+              "term")                          # a word the owner told the engine to keep (terms.py)
 # Verification families (3.8). floor and runaway are always enforced; the rest have a mode.
 FAMILIES = ("floor", "meaning", "voice", "cta", "flow", "clarity", "norms", "runaway", "nli")
 REQUEST_OUTCOMES = ("FIXED", "UNTOUCHED", "STILL_PRESENT", "LOST", "DECLINED")
@@ -207,6 +208,23 @@ class Options(_Json):
 
 
 @dataclass
+class BanRule(_Json):
+    term: str                     # as the owner wrote it; a leading "~" joins the word before
+    use: Optional[str] = None     # the wording to use instead
+    _OMIT_NONE: ClassVar[Tuple[str, ...]] = ("use",)
+
+
+@dataclass
+class Rules(_Json):
+    """The owner's terms of one job (terms.py)."""
+    keep: List[str] = field(default_factory=list)
+    ban: List[BanRule] = field(default_factory=list)
+    contract: Optional[str] = None                      # national | local | private
+    strict: bool = True                                 # also act on the default engine's preservation check
+    _OMIT_NONE: ClassVar[Tuple[str, ...]] = ("contract",)
+
+
+@dataclass
 class VoiceSig(_Json):
     level: Level
     mood: Mood
@@ -348,7 +366,8 @@ class Plan(_Json):
     needs_model: bool
     stats: Dict[str, Any]
     paragraphs: Optional[List[PlanParagraph]] = None     # rewrite mode only
-    _OMIT_NONE: ClassVar[Tuple[str, ...]] = ("paragraphs",)
+    rules: Optional[Rules] = None                        # the owner's terms, when the job has any
+    _OMIT_NONE: ClassVar[Tuple[str, ...]] = ("paragraphs", "rules")
 
 
 # --------------------------------------------------------------------------

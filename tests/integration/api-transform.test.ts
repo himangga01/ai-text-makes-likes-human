@@ -1,4 +1,4 @@
-import { readdir, writeFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import type { Server } from "node:http";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -29,11 +29,12 @@ function ready() {
 async function createTestApp(
   engine: { transform(request: HumanizeRequest): Promise<HumanizeResult> },
   logger?: AppLogger,
-  claudeEngine?: { transform(request: HumanizeRequest): Promise<HumanizeResult> }
+  claudeEngine?: { transform(request: HumanizeRequest): Promise<HumanizeResult> },
+  env: NodeJS.ProcessEnv = {}
 ) {
   const outer = await makeTestRoot();
   const config = {
-    ...loadConfig({}, process.cwd()),
+    ...loadConfig(env, process.cwd()),
     runtimeRoot: path.join(outer, "jobs")
   };
   const queue = new TransformQueue({ maxActive: 1, maxAccepted: 3 });
@@ -53,6 +54,47 @@ async function createTestApp(
 function parseNdjson(text: string): Array<Record<string, unknown>> {
   return text.trim().split("\n").filter(Boolean).map(line => JSON.parse(line));
 }
+
+describe("POST /api/transform with the owner terms", () => {
+  async function send(env: NodeJS.ProcessEnv, body: unknown, query = "?inputKind=text-file&strength=strong") {
+    const requests: HumanizeRequest[] = [];
+    const sources: string[] = [];
+    const test = await createTestApp({ async transform(request) {
+      requests.push(request);
+      sources.push(await readFile(request.workspace.path("01_input.txt"), "utf8"));
+      return { finalPath: request.workspace.path("01_input.txt"), sourceChars: 1, outputChars: 1, chunks: 1, warnings: [], diagnostics: {} as never };
+    } }, { info() {}, error() {} }, undefined, env);
+    try {
+      const response = await fetch(`${test.baseUrl}/api/transform${query}`, { method: "POST",
+        headers: { "content-type": "application/json" }, body: typeof body === "string" ? body : JSON.stringify(body) });
+      return { status: response.status, text: await response.text(), requests, sources };
+    } finally { await removeTestRoot(test.outer); }
+  }
+  const v2 = { SUPER_SEJONG_ENGINE: "v2" };
+
+  it("passes the text and the parsed rules to the engine", async () => {
+    const sent = await send(v2, { text: "본사는 결과를 적습니다.\r\n끝.", rules: { keep: ["본사"], ban: ["적습니다"] } });
+    expect(sent.status).toBe(200);
+    expect(sent.sources).toEqual(["본사는 결과를 적습니다.\n끝."]);
+    expect(sent.requests[0]!.rules).toEqual({ version: 1, keep: ["본사"], ban: [{ term: "적습니다" }], strict: true });
+    expect(sent.requests[0]!.rewriteOptions).toEqual({ inputKind: "text-file", strength: "strong" });
+  });
+
+  it("refuses rules a portal on the default engine cannot apply, instead of dropping them", async () => {
+    const sent = await send({}, { text: "글입니다.", rules: { keep: ["본사"] } });
+    expect([sent.status, JSON.parse(sent.text).code, sent.requests.length]).toEqual([400, "RULES_UNAVAILABLE", 0]);
+  });
+
+  it("refuses unusable rules, a missing text, a broken body and the paragraph rewrite strength", async () => {
+    for (const [body, query] of [[{ text: "글입니다.", rules: { keep: "본사" } }], [{ rules: { keep: ["본사"] } }], ["{"], [[1]],
+      [{ text: "글입니다.", rules: { keep: ["본사"] }, more: 1 }],
+      [{ text: "글입니다.", rules: { keep: ["본사"] } }, "?inputKind=text-file&strength=rewrite"]] as Array<[unknown, string?]>) {
+      const sent = await send(v2, body, query);
+      expect([sent.status, JSON.parse(sent.text).code, sent.requests.length]).toEqual([400, "INVALID_RULES", 0]);
+      expect(sent.text).not.toContain("본사");
+    }
+  });
+});
 
 describe("POST /api/transform", () => {
   it("logs the internal engine failure reason without exposing it to the client", async () => {

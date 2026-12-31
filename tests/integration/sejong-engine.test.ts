@@ -9,6 +9,7 @@ import type { TransformEvent } from '../../src/contracts.js';
 import type { HumanizeResult } from '../../src/engine/humanize-engine.js';
 import type { ModelSettings } from '../../src/engine/model-policy.js';
 import type { RewriteOptions } from '../../src/engine/rewrite-policy.js';
+import { parseRules } from '../../src/engine/rules.js';
 import { SejongEngine, type SejongWriter } from '../../src/engine/sejong/engine.js';
 import { SejongPython } from '../../src/engine/sejong/python-adapter.js';
 import { JobWorkspace } from '../../src/engine/workspace.js';
@@ -52,7 +53,8 @@ let outer = '';
 beforeEach(async () => { outer = await makeTestRoot('sejong-engine-'); });
 afterEach(async () => { await removeTestRoot(outer); });
 
-async function run(source: string, writer: SejongWriter, rewriteOptions?: RewriteOptions, extraEnv: NodeJS.ProcessEnv = {}) {
+async function run(source: string, writer: SejongWriter, rewriteOptions?: RewriteOptions, extraEnv: NodeJS.ProcessEnv = {}, ownRules?: unknown) {
+  const rules = parseRules(ownRules);
   const workspace = await JobWorkspace.create(outer, `job-${Math.random().toString(36).slice(2)}`);
   await writeFile(workspace.path('01_input.txt'), source, 'utf8');
   const jobEnv = { ...env, ...extraEnv };
@@ -63,13 +65,60 @@ async function run(source: string, writer: SejongWriter, rewriteOptions?: Rewrit
   const events: TransformEvent[] = [];
   const result: HumanizeResult = await engine.transform({
     jobId: workspace.jobId, workspace, signal: new AbortController().signal, onEvent: event => events.push(event),
-    ...(rewriteOptions ? { rewriteOptions } : {})
+    ...(rewriteOptions ? { rewriteOptions } : {}), ...(rules ? { rules } : {})
   });
   const output = await readFile(result.finalPath, 'utf8');
   return { result, output, events, workspace };
 }
 
 const codes = (result: HumanizeResult): string[] => result.warnings.map(warning => warning.code);
+
+describe('the owner terms with the real Python CLI', () => {
+  const options: RewriteOptions = { inputKind: 'text-file', strength: 'normal' };
+  const answer = (texts: Record<string, string>): Reply => prompt =>
+    json(promptBlock(prompt, 'REQUESTS').filter(item => texts[item.text]).map(item => ({ id: item.id, text: texts[item.text]! })));
+
+  it('replaces banned words, keeps the owner words and lists what stays', async () => {
+    const source = '본사는 결과를 표에 적습니다. 현장은 솔루션을 고릅니다. 회의는 오전 10시에 시작합니다.\n';
+    const writer = new StubWriter(answer({ '본사는 결과를 표에 적습니다.': '본사는 결과를 표에 기재합니다.' }));
+    const { output, events, result } = await run(source, writer, options, {},
+      { keep: ['본사', '현장'], ban: [{ term: '적습니다', use: '기재합니다' }, '솔루션'] });
+    expect(output).toBe('본사는 결과를 표에 기재합니다. 현장은 솔루션을 고릅니다. 회의는 오전 10시에 시작합니다.\n');
+    expect(writer.prompts).toHaveLength(1);
+    expect(writer.prompts[0]).toContain('「기재합니다」');
+    expect(promptBlock(writer.prompts[0]!, 'REQUESTS').map(item => item.sentence)).toEqual(['S1', 'S2']);
+    expect(events.find(event => event.type === 'rules-report')).toMatchObject({ applied: { keep: 2, ban: 2, strict: true },
+      left: [{ term: '솔루션', sentence: '현장은 솔루션을 고릅니다.' }], leftTotal: 1 });
+    expect(result.diagnostics.ownRules).toEqual({ keep: 2, ban: 2, contract: false, strict: true, left: 1, objections: 0 });
+  });
+
+  it('retries a reply that lost an owner word and then keeps the source sentence', async () => {
+    const source = '본사는 결과를 표에 적습니다.\n';
+    const writer = new StubWriter(answer({ '본사는 결과를 표에 적습니다.': '본부는 결과를 표에 기재합니다.' }));
+    const { output, events } = await run(source, writer, options, {}, { keep: ['본사'], ban: ['적습니다'] });
+    expect(output).toBe(source);
+    expect(writer.prompts[1]).toContain('[보호] 구간이 바뀌었다');
+    expect(events.find(event => event.type === 'rules-report')).toMatchObject({ leftTotal: 1 });
+  });
+
+  it('acts on what only the default check notices, unless it is turned off', async () => {
+    const source = '이 방식은 대체로 비용이 적게 든다고 적습니다.\n', bad = '이 방식은 비용이 적게 든다고 기재합니다.\n';
+    const reply = answer({ [source.trim()]: bad.trim() });
+    const strict = await run(source, new StubWriter(reply), options, {}, { ban: ['적습니다'] });
+    expect(strict.output).toBe(source);
+    expect(strict.result.diagnostics.ownRules!.objections).toBe(2);
+    expect((await run(source, new StubWriter(reply), options, {}, { ban: ['적습니다'], strict: false })).output).toBe(bad);
+  });
+
+  it('corrects only spelling in a contract and calls no model for it', async () => {
+    const writer = new StubWriter(() => { throw new Error('the writer must not be called'); });
+    const source = '을은 갑의 동의 없이 하도급할수 없다. 을은 결과에 대해 분석을 진행한다. 을은 지체상금을 낸다.\n';
+    const { output, events } = await run(source, writer, { inputKind: 'text-file', strength: 'strong' }, {}, { contract: 'local' });
+    expect(output).toBe('을은 갑의 동의 없이 하도급할 수 없다. 을은 결과에 대해 분석을 진행한다. 을은 지체상금을 낸다.\n');
+    expect(events.find(event => event.type === 'rules-report')).toMatchObject({ applied: { contract: 'local' },
+      basis: [{ term: '지체상금', expected: '지연배상금', sentence: '을은 지체상금을 낸다.' }], basisTotal: 1 });
+  });
+});
 
 describe('SejongEngine with the real Python CLI', () => {
   it('makes no writer call on an empty plan and still applies the deterministic fixes', async () => {

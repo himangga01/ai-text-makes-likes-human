@@ -3,6 +3,7 @@ import {transform as compile} from 'esbuild';
 import {runInNewContext} from 'node:vm';
 import path from 'node:path';
 import {expect,it} from 'vitest';
+import {parseRules} from '../../src/engine/rules.js';
 
 async function probe(overrides:Record<string,any>={}) {
   const compiled=await compile(await readFile('desktop/worker.ts','utf8'),{loader:'ts',format:'cjs',platform:'node'});
@@ -11,7 +12,8 @@ async function probe(overrides:Record<string,any>={}) {
   const modules:Record<string,any>={
     '../src/engine/rewrite-policy.js':{REWRITE_OPTIONS:[],parseRewriteOptions:()=>undefined},
     'node:fs/promises':{mkdir:()=>gate,readFile:async()=> 'result',writeFile:async()=>{}},
-    '../src/config.js':{loadConfig:()=>({})},
+    '../src/config.js':{loadConfig:()=>({engine:'v2'})},
+    '../src/engine/rules.js':{parseRules},
     '../src/runtime/create-runtime.js':{createProductionRuntime:async()=>({preflight:{ready:true,providers:{codex:{ready:true}}},engine:{async transform(req:any){executions.push(req.signal.aborted);return {finalPath:'result',sourceChars:1,outputChars:1,chunks:1};}}})},
     '../src/process/command-runner.js':{SpawnCommandRunner:class{}},
     '../src/engine/workspace.js':{JobWorkspace:{create:async()=>({path:()=> 'input',cleanup:async()=>{}})}},
@@ -87,4 +89,15 @@ it('passes the validated selection to the engine and serves the live list from h
   const health=p.messages.find(m=>m.id==='health')?.value;
   expect(settled).toBe(true);
   expect(health).toMatchObject({modelOptions:live,modelDefaults:{codex:{model:'gpt-7-nova',effort:'high'}},modelCatalog:{codex:{source:'live'}}});
+});
+it('passes the owner terms to the engine and tells the page whether they work',async()=>{
+  const seen:any[]=[];
+  const p=await probe({'../src/runtime/create-runtime.js':{createProductionRuntime:async()=>({preflight:{ready:true,providers:{codex:{ready:true}}},
+    documentEngine:{health:async()=>true},engine:{async transform(req:any){seen.push(req);return {finalPath:'result',sourceChars:1,outputChars:1,chunks:1};}}})}});
+  p.resume();p.send('transform','job',{input:{text:'source',engine:'codex',commands:{},rules:{keep:['본사']}}});await tick();
+  expect(seen[0].rules).toEqual({version:1,keep:['본사'],ban:[],strict:true});
+  p.send('transform','plain',{input:{text:'source',engine:'codex',commands:{}}});await tick();
+  expect('rules' in seen[1]).toBe(false);
+  p.send('health','health');await tick();
+  expect(p.messages.find(m=>m.id==='health')?.value).toMatchObject({rulesAvailable:true});
 });

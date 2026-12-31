@@ -35,6 +35,8 @@ import { EngineError } from '../errors.js';
 import type { HumanizeRequest, HumanizeResult, HumanizeWarning } from '../humanize-engine.js';
 import { HUMANIZE_MODEL, HUMANIZE_REASONING_EFFORT, type ModelSettings } from '../model-policy.js';
 import type { ChunkEntry, GateResult } from '../python-engine.js';
+import { checkDirectTextFidelity } from '../direct-text-fidelity.js';
+import { bannedNouns, type RewriteRules } from '../rules.js';
 import { parseRewriteOptions, type RewriteOptions } from '../rewrite-policy.js';
 import { sejongFlags } from './config.js';
 import { buildSejongPrompt, seamContextFrom } from './prompt.js';
@@ -50,7 +52,7 @@ export interface SejongWriter {
 
 /** The adapter calls SejongEngine makes (SejongPython, or a fake in tests). */
 export type SejongPythonPort = Pick<SejongPython,
-  'packageRoot' | 'prepare' | 'readPlan' | 'check' | 'verifyDocument' | 'finalize' | 'readFinalizeReport'>;
+  'packageRoot' | 'prepare' | 'readPlan' | 'check' | 'verifyDocument' | 'finalize' | 'readFinalizeReport' | 'readTermsReport'>;
 
 export interface SejongEngineOptions {
   python: SejongPythonPort;
@@ -89,6 +91,8 @@ interface ChunkContext {
   settings?: ModelSettings;
   workspace: HumanizeRequest['workspace'];
   documentText: string;
+  /** The owner's terms, when the job has any. */
+  rules?: RewriteRules;
   signal: AbortSignal;
   onWorkUnit(phase: 'transform' | 'verify'): void;
   onWarning(warning: HumanizeWarning): void;
@@ -112,7 +116,23 @@ interface ChunkResult {
   repairs: { voiceGrafts: number; cmcRestored: number; repairedParticles: number; removedCommas: number };
   sentenceRetries: number;
   nominations: number;
+  /** Reply sentences the default preservation check refused, over both attempts (jobs with strict rules only). */
+  objections: number;
   timings: ChunkTiming;
+}
+
+/** Sentence ids of a reply whose text the default engine's preservation check refuses against the source sentence. The
+ * Super Sejong families miss some dropped qualifiers and swapped nouns that this check catches, and the other way round,
+ * so a job with strict rules acts on both. A noun inside a banned word may go. */
+function objectionsOf(reply: string, plan: Plan, source: string, rules: RewriteRules): string[] {
+  const { replacements = [] } = JSON.parse(reply) as { replacements?: Array<{ id: string; text: string }> };
+  const requested = new Map(plan.requests.map(request => [request.id, request.sentence]));
+  const sentences = new Map(plan.sentences.map(sentence => [sentence.id, source.slice(sentence.startU16, sentence.endU16)]));
+  const replaceable = bannedNouns(rules);
+  return replacements.flatMap(({ id, text }) => {
+    const sentence = requested.get(id) ?? id, before = sentences.get(sentence);
+    return before !== undefined && before !== text.trim() && checkDirectTextFidelity(before, text.trim(), replaceable).violations > 0 ? [sentence] : [];
+  });
 }
 
 function cancelled(): EngineError {
@@ -225,16 +245,24 @@ export class SejongEngine {
     const gateCodes: GateCode[] = [];
     const hardFailures: Record<string, number> = {}, shadowFailures: Record<string, number> = {};
     const repairs = { voiceGrafts: 0, cmcRestored: 0, repairedParticles: 0, removedCommas: 0 };
-    let writerCalls = 0, retries = 0, unusableModelOutputs = 0, writerMs = 0, checkMs = 0;
+    let writerCalls = 0, retries = 0, unusableModelOutputs = 0, writerMs = 0, checkMs = 0, objected = 0;
 
     const check = async (attempt: 1 | 2, reply: string, base?: string): Promise<CheckReport> => {
       const replyPath = workspace.path(`reply-${index}-attempt-${attempt}.json`);
       await writeFile(replyPath, reply, 'utf8');
+      let objections: string | undefined;
+      if (context.rules?.strict) {
+        const refused = objectionsOf(reply, plan, source, context.rules);
+        objected += refused.length;
+        objections = workspace.path(`objections-${index}-attempt-${attempt}.json`);
+        await writeFile(objections, JSON.stringify(refused), 'utf8');
+      }
       const startedAt = this.now();
       try {
         const report = await this.python.check({
           plan: planPath, source: sourcePath, response: replyPath, attempt,
           ...(base !== undefined ? { base } : {}),
+          ...(objections !== undefined ? { objections } : {}),
           out: workspace.path(`decided-${index}-attempt-${attempt}.txt`),
           report: workspace.path(`check-${index}-attempt-${attempt}.json`)
         }, context.signal);
@@ -344,7 +372,7 @@ export class SejongEngine {
     return {
       chunkIndex: index, warnings, writerCalls, retries, unusableModelOutputs, rolledBack,
       modelCallNeeded: plan.needsModel, hardFailures, shadowFailures, gateCodes, final: report, repairs,
-      sentenceRetries, nominations,
+      sentenceRetries, nominations, objections: objected,
       timings: { codexMs: writerMs, restoreMs: 0, gateMs: checkMs }
     };
   }
@@ -360,8 +388,11 @@ export class SejongEngine {
     const version = await this.engineVersion();
     request.onEvent({ type: 'progress', phase: 'sanitize', current: 0, total: 1, message: '원문을 안전하게 준비하는 중입니다.' });
 
+    const rulesFile = request.workspace.path('rules.json');
+    if (request.rules) await writeFile(rulesFile, JSON.stringify(request.rules), 'utf8');
     const manifest: SejongManifest = await this.python.prepare(request.workspace.root, request.signal, {
-      analyse: { inputKind: rewriteOptions.inputKind, strength: rewriteOptions.strength, genre }
+      analyse: { inputKind: rewriteOptions.inputKind, strength: rewriteOptions.strength, genre },
+      ...(request.rules ? { rules: rulesFile } : {})
     });
     this.ensureActive(request.signal);
     const sourcePath = request.workspace.path(manifest.sourceFile);
@@ -418,6 +449,7 @@ export class SejongEngine {
           settings: request.settings,
           workspace: request.workspace,
           documentText: source,
+          ...(request.rules ? { rules: request.rules } : {}),
           signal,
           trackModelCall,
           onWarning: warning => request.onEvent({ type: 'warning', ...warning }),
@@ -488,6 +520,12 @@ export class SejongEngine {
     const fullGateMs = this.now() - gateStartedAt;
 
     const output = await readFile(finalPath, 'utf8');
+    const rules = request.rules;
+    const findings = rules ? await this.python.readTermsReport(request.workspace.root) : undefined;
+    if (rules && findings) {
+      request.onEvent({ type: 'rules-report', applied: { keep: rules.keep.length, ban: rules.ban.length,
+        ...(rules.contract ? { contract: rules.contract } : {}), strict: rules.strict }, ...findings });
+    }
     const finals = results.map(result => result.final);
     const reverted: Record<string, number> = {};
     for (const report of finals) {
@@ -508,6 +546,8 @@ export class SejongEngine {
     const sourceChars = sourcePoints.length;
     const diagnostics: TransformDiagnostics = {
       ...(requested ? { requestedStrength: requested.strength } : {}),
+      ...(rules && findings ? { ownRules: { keep: rules.keep.length, ban: rules.ban.length, contract: Boolean(rules.contract),
+        strict: rules.strict, left: findings.leftTotal, objections: sum(results, result => result.objections) } } : {}),
       engine: 'v2',
       rolledBackChunks: sum(results, result => (result.rolledBack ? 1 : 0)) + finalized.rolledBackChunks.length,
       unusableModelOutputs: sum(results, result => result.unusableModelOutputs),

@@ -36,11 +36,43 @@ _AFTER_COUNTER = set("이가을를은는의에로으와과도만씩쯤께뿐까�
 # 세시, 천명). 수로 셀 때는 "세 대"처럼 띄어 쓴 경우만 센다.
 _ATTACHED_WORDS = {"세", "열", "두", "네", "십", "백", "천"}
 _NUMBER_WORD = re.compile(
-    r"(?<![가-힣])(?:(?P<native>(?:" + "|".join(sorted(_TENS, key=len, reverse=True)) + r")?"
+    r"(?<![가-힣\d])(?:(?P<native>(?:" + "|".join(sorted(_TENS, key=len, reverse=True)) + r")?"
     r"(?:" + "|".join(sorted(_ONES, key=len, reverse=True)) + r")?)"
     r"|(?P<sino>[일이삼사오육칠팔구십백천]+))"
     r"[ \t\u00a0]?(?P<counter>" + "|".join(sorted(_COUNTERS, key=len, reverse=True)) + r")"
 )
+# 만·억·조가 든 한글 금액과 수("오백만 원", "삼억 오천만 원")는 숫자 표기처럼 만·억·조 묶음마다 하나씩 센다("3억 5,000만 원"도
+# 두 개로 센다). "수백만 원"의 백만처럼 앞에 다른 글자가 붙은 말과, 낱말에 붙은 만("만원 버스", "만개")은 세지 않는다.
+_DIGITS = "일이삼사오육칠팔구십백천"
+_LARGE_WORDS = re.compile(
+    r"(?<![가-힣\d])(?<!\d[ ])(?P<large>(?:[" + _DIGITS + r"]*[만억조][ \t\u00a0]?){1,3})(?P<rest>[" + _DIGITS + r"]+[ \t\u00a0]?)?"
+    r"(?P<counter>" + "|".join(sorted(_COUNTERS, key=len, reverse=True)) + r")"
+)
+
+
+def _large_words(text: str) -> tuple[Counter, str]:
+    """(quantities written with 만, 억 or 조 in words, the text with them blanked)."""
+    found: Counter = Counter()
+
+    def take(m: re.Match) -> str:
+        counter, after = m.group("counter"), text[m.end():m.end() + 1]
+        if after and "가" <= after <= "힣" and after not in _AFTER_COUNTER and not (counter == "원" and after == "정"):
+            return m.group(0)
+        if len(m.group("large")) == 1 and not m.group("rest"):          # attached: 만원, 만개, 만일
+            return m.group(0)
+        groups = [(_sino_value(g[:-1]) if len(g) > 2 or g[:-1] in ("십", "백", "천") else _SINO.get(g[:-1]) if g[:-1] else 1,
+                   _MAGNITUDE[g[-1]]) for g in re.findall(r"[" + _DIGITS + r"]*[만억조]", m.group("large"))]
+        rest = m.group("rest").strip() if m.group("rest") else ""
+        tail = (_sino_value(rest) if len(rest) > 1 or rest in ("십", "백", "천") else _SINO.get(rest)) if rest else None
+        if any(value is None for value, _ in groups) or (rest and tail is None):
+            return m.group(0)
+        unit = counter if counter in _UNITS else ""
+        amounts = [Decimal(value) * magnitude for value, magnitude in groups] + ([Decimal(tail)] if rest else [])
+        for index, amount in enumerate(amounts):
+            found[(amount, unit if index == len(amounts) - 1 else "")] += 1
+        return " " * len(m.group(0))
+
+    return found, _LARGE_WORDS.sub(take, text)
 
 
 def _native_value(word: str) -> int | None:
@@ -71,7 +103,7 @@ def _sino_value(word: str) -> int | None:
 
 
 def number_words(text: str) -> Counter:
-    found: Counter = Counter()
+    found, text = _large_words(text)
     for m in _NUMBER_WORD.finditer(text):
         after = text[m.end():m.end() + 1]
         if after and "가" <= after <= "힣" and after not in _AFTER_COUNTER:

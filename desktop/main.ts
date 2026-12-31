@@ -1,5 +1,7 @@
 import { defaultPreferences, loadPreferences, savePreferences, selectRewriteStrength } from './preferences.js';
 import { parseRewriteOptions } from '../src/engine/rewrite-policy.js';
+import { parseRules, rulesProblem } from '../src/engine/rules.js';
+import { selectEngine } from '../src/engine/sejong/config.js';
 import { app, BrowserWindow, protocol, ipcMain, dialog, clipboard, utilityProcess, type UtilityProcess, type IpcMainInvokeEvent } from "electron";
 import { readFile, writeFile, mkdir, readdir, rm, stat } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
@@ -117,8 +119,12 @@ function registerIpc() {
     if (activeId) throw new Error("이미 변환 중입니다.");
     const choice=engine(value?.engine);
     const rewriteOptions = parseRewriteOptions(value?.inputKind,value?.strength);
+    const rules = parseRules(value?.rules);
+    const problem = rulesProblem(rules,selectEngine(process.env),rewriteOptions?.strength);
+    if (problem) throw new Error(problem);
     const input = { text: text(value?.text), engine: choice, commands: {...preferences.commands},
       ...(rewriteOptions ? {inputKind:rewriteOptions.inputKind,strength:rewriteOptions.strength} : {}),
+      ...(rules ? {rules} : {}),
       settings:modelSelection(value?.settings) };
     if (!input.text.trim()) throw new Error("원문을 입력해 주세요.");
     const id = randomUUID(); activeId = id;

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { Readable } from "node:stream";
 import express, { type ErrorRequestHandler, type Express } from "express";
 import type { AppConfig } from "./config.js";
 import { EngineError } from "./engine/errors.js";
@@ -29,6 +30,7 @@ import { mountDocumentRoutes } from './documents/routes.js';
 import type { DocumentEngine } from './documents/document-engine.js';
 import { getModelDefaults, getModelOptions, type ModelSettings } from './engine/model-policy.js';
 import { parseRequestModelSettings, type ModelCatalogService } from './runtime/model-catalog.js';
+import { MAX_RULES_BYTES, parseRules, rulesProblem, type RewriteRules } from './engine/rules.js';
 
 export interface AppLogger {
   info(value: Record<string, unknown>): void;
@@ -76,6 +78,24 @@ async function streamResult(
     }
     await writer.writeAsync({ type: "result-delta", text: String(chunk) });
   }
+}
+
+/** A transform body that carries the owner's terms: {"text": "...", "rules": {...}}. JSON may escape a character, so
+ * twice the text limit plus the rules is the most a valid body takes. */
+const MAX_JSON_BYTES = MAX_INPUT_BYTES * 2 + MAX_RULES_BYTES;
+const readJson = express.json({ limit: MAX_JSON_BYTES });
+async function jsonBody(request: express.Request, response: express.Response): Promise<{ text: string; rules?: RewriteRules }> {
+  await new Promise<void>((resolve, reject) => readJson(request, response, error => error ? reject(error) : resolve()))
+    .catch((error: { type?: string }) => {
+      throw Object.assign(new Error(error.type === "entity.too.large" ? PUBLIC_MESSAGES.INPUT_TOO_LARGE : "요청 형식을 확인해 주세요."),
+        { tooLarge: error.type === "entity.too.large" });
+    });
+  const body = request.body as Record<string, unknown> | undefined;
+  if (!body || Array.isArray(body) || typeof body.text !== "string" || Object.keys(body).some(key => key !== "text" && key !== "rules")) {
+    throw new Error("다듬을 글은 text에, 규칙은 rules에 넣어 주세요.");
+  }
+  const rules = parseRules(body.rules);
+  return { text: body.text, ...(rules ? { rules } : {}) };
 }
 
 export function createApp(dependencies: AppDependencies): Express {
@@ -187,11 +207,13 @@ export function createApp(dependencies: AppDependencies): Express {
     const models = { modelOptions: getModelOptions(), modelDefaults: getModelDefaults(),
       ...(modelCatalog ? { modelCatalog: modelCatalog.status() } : {}) };
     response.setHeader("Cache-Control", "no-store");
+    const rulesAvailable = config.engine === "v2";
     if (!preflight.ready) {
       response.status(503).json({
         status: "degraded",
         providers: preflight.providers,
         rewriteOptions: REWRITE_OPTIONS,
+        rulesAvailable,
         ...models,
         inputLimits: INPUT_LIMITS,
         checkedAt: new Date().toISOString(),
@@ -207,6 +229,7 @@ export function createApp(dependencies: AppDependencies): Express {
     response.json({
       documentsAvailable: dependencies.documentEngine ? await dependencies.documentEngine.health() : false,
       rewriteOptions: REWRITE_OPTIONS,
+      rulesAvailable,
       ...models,
       inputLimits: INPUT_LIMITS,
       checkedAt: new Date().toISOString(),
@@ -230,7 +253,9 @@ export function createApp(dependencies: AppDependencies): Express {
       });
       return;
     }
-    if (!request.is("text/plain")) {
+    // Plain text is the text itself; JSON carries the owner's terms beside it.
+    const json = Boolean(request.is("application/json"));
+    if (!json && !request.is("text/plain")) {
       response.status(415).json({
         code: "INVALID_CONTENT_TYPE",
         message: "텍스트 형식만 처리할 수 있습니다."
@@ -238,7 +263,7 @@ export function createApp(dependencies: AppDependencies): Express {
       return;
     }
     // A body too large to fit the character limit is refused before it is read.
-    if (Number(request.headers["content-length"]) > MAX_INPUT_BYTES) {
+    if (Number(request.headers["content-length"]) > (json ? MAX_JSON_BYTES : MAX_INPUT_BYTES)) {
       response.status(413).json({ code: "INPUT_TOO_LARGE", message: PUBLIC_MESSAGES.INPUT_TOO_LARGE });
       return;
     }
@@ -272,6 +297,23 @@ export function createApp(dependencies: AppDependencies): Express {
     let rewriteOptions: RewriteOptions | undefined;
     try { rewriteOptions = parseRewriteOptions(request.query.inputKind, request.query.strength); }
     catch (error) { response.status(400).json({code:'INVALID_REWRITE_OPTIONS',message:(error as Error).message}); return; }
+
+    let body: { text: string; rules?: RewriteRules } | undefined;
+    if (json) {
+      try { body = await jsonBody(request, response); }
+      catch (error) {
+        const tooLarge = (error as { tooLarge?: boolean }).tooLarge;
+        response.status(tooLarge ? 413 : 400).json({ code: tooLarge ? "INPUT_TOO_LARGE" : "INVALID_RULES", message: (error as Error).message });
+        return;
+      }
+      // A portal that cannot apply the rules refuses the job: dropping them would return text the owner believes checked.
+      const problem = rulesProblem(body.rules, config.engine, rewriteOptions?.strength);
+      if (problem) {
+        response.status(400).json({ code: config.engine === "v2" ? "INVALID_RULES" : "RULES_UNAVAILABLE", message: problem });
+        return;
+      }
+      if (request.socket.destroyed) return;
+    }
 
     // A keep-alive client can still reach a closing server; it must not read QUEUE_FULL.
     if (queue.isShuttingDown) {
@@ -313,7 +355,7 @@ export function createApp(dependencies: AppDependencies): Express {
     try {
       workspace = await JobWorkspace.create(config.runtimeRoot, jobId);
       await streamRequestBody(
-        request,
+        body ? Readable.from([Buffer.from(body.text, "utf8")]) : request,
         workspace.path("01_input.txt"),
         {
           minFreeBytes: config.minFreeBytes,
@@ -331,6 +373,7 @@ export function createApp(dependencies: AppDependencies): Express {
           const result = await selectedEngine.transform({
             settings,
             rewriteOptions,
+            ...(body?.rules ? { rules: body.rules } : {}),
             jobId,
             workspace: workspace!,
             signal,
