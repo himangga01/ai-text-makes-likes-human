@@ -221,7 +221,9 @@ class Rules(_Json):
     ban: List[BanRule] = field(default_factory=list)
     contract: Optional[str] = None                      # national | local | private
     strict: bool = True                                 # also act on the default engine's preservation check
-    _OMIT_NONE: ClassVar[Tuple[str, ...]] = ("contract",)
+    range: Optional[str] = None                         # spelling: corrections of spelling and spacing only
+    ending: Optional[str] = None                        # nominal | haera | hapsyo | haeyo: the ending statements take
+    _OMIT_NONE: ClassVar[Tuple[str, ...]] = ("contract", "range", "ending")
 
 
 @dataclass

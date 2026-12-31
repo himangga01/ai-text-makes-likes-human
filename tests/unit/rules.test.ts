@@ -8,7 +8,7 @@ describe('owner terms of a job', () => {
 
   it('trims and deduplicates words and accepts both ban spellings', () => {
     expect(parseRules({ keep: [' 본사 ', '본사'], ban: ['솔루션', { term: '적습니다 ', use: ' 기재합니다' }], contract: 'local' }))
-      .toEqual({ version: 1, keep: ['본사'], ban: [{ term: '솔루션' }, { term: '적습니다', use: '기재합니다' }], contract: 'local', strict: true });
+      .toEqual({ version: 1, keep: ['본사'], ban: [{ term: '솔루션' }, { term: '적습니다', use: '기재합니다' }], contract: 'local', range: 'spelling', strict: true });
     expect(parseRules({ keep: ['본사'], strict: false })?.strict).toBe(false);
     // A replacement may be one syllable: 실험을 통해 → 실험으로.
     expect(parseRules({ ban: [{ term: '~을 통해', use: '로' }] })?.ban).toEqual([{ term: '~을 통해', use: '로' }]);
@@ -33,6 +33,16 @@ describe('owner terms of a job', () => {
       { term: '솔루션', use: '방법' }, { term: '적습니다', use: '기재합니다' }, { term: '당해', use: '해당' }, { term: '시너지' }]);
     expect(() => parseRules({ ban: ['→ 방법'] })).toThrow('금지어');
     expect(() => parseRules({ ban: ['솔루션 → 방법 → 해결책'] })).toThrow('화살표');
+  });
+
+  it('takes a kind of text, a range and an ending, and corrects only the spelling of a contract', () => {
+    expect(parseRules({ documentType: 'report', range: 'wording', ending: 'keep' })).toEqual({ version: 1, keep: [], ban: [], strict: true, documentType: 'report' });
+    expect(parseRules({ range: 'spelling', ending: 'nominal' })).toMatchObject({ range: 'spelling', ending: 'nominal' });
+    expect(parseRules({ range: 'wording', ending: 'keep' })).toBeUndefined();
+    expect(parseRules({ contract: 'local' })).toMatchObject({ contract: 'local', range: 'spelling' });
+    for (const bad of [{ documentType: 'poem' }, { range: 'all' }, { ending: '반말' }, { contract: 'local', documentType: 'blog' }, { contract: 'local', range: 'wording' }]) {
+      expect(() => parseRules(bad)).toThrow();
+    }
   });
 
   it('works only on Super Sejong and not at the paragraph rewrite strength', () => {

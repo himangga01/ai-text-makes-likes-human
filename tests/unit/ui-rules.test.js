@@ -4,18 +4,20 @@ import { reportSections, rulesFromForm } from '../../public/rules.js';
 
 describe('rules form', () => {
   it('sends nothing when the form is empty', () => {
-    expect(rulesFromForm({ keep: ' \n', ban: '', contract: '', strict: true })).toBeUndefined();
+    expect(rulesFromForm({ keep: ' \n', ban: '', type: '', range: '', ending: '', strict: true })).toBeUndefined();
   });
 
   it('reads one word a line and an arrow as the wording to use', () => {
-    const rules = rulesFromForm({ keep: '본사\n\n 안전관리자 ', ban: '솔루션\n적습니다 → 기재합니다\n~을 통해 -> 로\n가정=>', contract: 'local', strict: false });
-    expect(rules).toEqual({ keep: ['본사', '안전관리자'], contract: 'local', strict: false,
+    const rules = rulesFromForm({ keep: '본사\n\n 안전관리자 ', ban: '솔루션\n적습니다 → 기재합니다\n~을 통해 -> 로\n가정=>', type: 'contract-local', strict: false });
+    expect(rules).toEqual({ keep: ['본사', '안전관리자'], contract: 'local', range: 'spelling', strict: false,
       ban: ['솔루션', { term: '적습니다', use: '기재합니다' }, { term: '~을 통해', use: '로' }, '가정'] });
   });
 
   it('makes rules the server accepts', () => {
-    const rules = rulesFromForm({ keep: '본사', ban: '적습니다 → 기재합니다', contract: 'private', strict: true });
-    expect(parseRules(rules)).toEqual({ version: 1, keep: ['본사'], ban: [{ term: '적습니다', use: '기재합니다' }], contract: 'private', strict: true });
+    const rules = rulesFromForm({ keep: '본사', ban: '적습니다 → 기재합니다', type: 'contract-private', strict: true });
+    expect(parseRules(rules)).toEqual({ version: 1, keep: ['본사'], ban: [{ term: '적습니다', use: '기재합니다' }], contract: 'private', range: 'spelling', strict: true });
+    expect(parseRules(rulesFromForm({ keep: '', ban: '', type: 'blog', range: '', ending: 'haeyo', strict: true })))
+      .toEqual({ version: 1, keep: [], ban: [], documentType: 'blog', ending: 'haeyo', strict: true });
   });
 });
 

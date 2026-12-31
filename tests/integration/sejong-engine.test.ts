@@ -110,12 +110,23 @@ describe('the owner terms with the real Python CLI', () => {
     expect((await run(source, new StubWriter(reply), options, {}, { ban: ['적습니다'], strict: false })).output).toBe(bad);
   });
 
-  it('corrects only spelling in a contract and calls no model for it', async () => {
-    const writer = new StubWriter(() => { throw new Error('the writer must not be called'); });
+  it('finishes a job that names only the kind of text', async () => {
+    const source = '담당자가 결과를 확인합니다.\n';
+    const { output, events } = await run(source, new StubWriter(() => JSON.stringify({ replacements: [], rewrittenText: '', warnings: [] })),
+      { inputKind: 'text-file', strength: 'normal' }, {}, { documentType: 'report' });
+    expect(output).toBe(source);
+    expect(events.find(event => event.type === 'rules-report')).toMatchObject({ applied: { documentType: 'report', keep: 0, ban: 0 }, leftTotal: 0, endingTotal: 0 });
+  });
+
+  it('lets the model proofread a contract and refuses an edit that changes its wording', async () => {
+    const writer = new StubWriter(() => {
+      return JSON.stringify({ replacements: [{ id: 'S2', text: '을은 결과를 분석한다.', reason: '27 군더더기·중복 표현' }], rewrittenText: '', warnings: [] });
+    });
     const source = '을은 갑의 동의 없이 하도급할수 없다. 을은 결과에 대해 분석을 진행한다. 을은 지체상금을 낸다.\n';
     const { output, events } = await run(source, writer, { inputKind: 'text-file', strength: 'strong' }, {}, { contract: 'local' });
     expect(output).toBe('을은 갑의 동의 없이 하도급할 수 없다. 을은 결과에 대해 분석을 진행한다. 을은 지체상금을 낸다.\n');
-    expect(events.find(event => event.type === 'rules-report')).toMatchObject({ applied: { contract: 'local' },
+    expect(writer.prompts[0]).toContain('[맞춤법 검토]');
+    expect(events.find(event => event.type === 'rules-report')).toMatchObject({ applied: { contract: 'local', range: 'spelling' },
       basis: [{ term: '지체상금', expected: '지연배상금', sentence: '을은 지체상금을 낸다.' }], basisTotal: 1 });
   });
 });

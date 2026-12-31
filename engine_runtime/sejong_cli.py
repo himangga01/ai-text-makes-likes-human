@@ -183,9 +183,10 @@ def cmd_check(args: argparse.Namespace) -> int:
 
 def cmd_verify(args: argparse.Namespace) -> int:
     try:
+        rules = terms.parse(io.read_json(args.rules)) if args.rules else None
         report = verify.verify_document(Path(args.before), Path(args.after),
                                         context=Path(args.context) if args.context else None, attempt=args.attempt,
-                                        mode=args.mode)
+                                        mode=args.mode, level=terms.ENDINGS.get(rules.ending) if rules else None)
     except Exception as error:  # noqa: BLE001
         _fail("verify", error)
         report = _error_gate()
@@ -303,6 +304,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--context")
     p.add_argument("--attempt", type=int, choices=(1, 2), default=1)
     p.add_argument("--mode", choices=MODES, default="edit")     # rewrite: the paragraph rules of strength rewrite
+    p.add_argument("--rules")                                   # the job's rules file: a chosen ending is not a fault
     p.set_defaults(run=cmd_verify)
 
     p = sub.add_parser("finalize")

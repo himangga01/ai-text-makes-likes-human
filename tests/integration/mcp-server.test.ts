@@ -137,7 +137,7 @@ describe('MCP tools on the portal', () => {
         ban: ['적습니다', { term: '솔루션', use: '해결책' }], contract: 'local' });
       expect(result.isError).toBeUndefined();
       expect(t.requests[0]!.rules).toEqual({ version: 1, keep: ['본사'], ban: [{ term: '적습니다' }, { term: '솔루션', use: '해결책' }],
-        contract: 'local', strict: true });
+        contract: 'local', range: 'spelling', strict: true });
       expect(result.content[0].text).toBe('본사는 솔루션을 고른다.');
       const info = result.content[1].text;
       expect(info).toContain('지킬 낱말 1개, 금지어 2개, 지방계약 용어 잠금');

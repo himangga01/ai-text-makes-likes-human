@@ -4,7 +4,7 @@ import path from 'node:path';
 import { MAX_INPUT_CHARS, MAX_TEXT_FILE_BYTES } from '../engine/input-limits.js';
 import { MAX_OFFICE_FILE_BYTES, OFFICE_FILE_TOO_LARGE, OFFICE_LIMIT_CODE } from '../documents/limits.js';
 import { LEGACY_REWRITE_OPTIONS } from '../engine/rewrite-policy.js';
-import { CONTRACT_BASES, MAX_RULES_BYTES, parseRules, type RewriteRules } from '../engine/rules.js';
+import { CONTRACT_BASES, DOCUMENT_TYPES, ENDINGS, MAX_RULES_BYTES, parseRules, type RewriteRules } from '../engine/rules.js';
 import { decodeTextFile, PortalClient, PortalError, type Engine, type JobOptions, type RulesReport } from './portal-client.js';
 
 /** Model Context Protocol server of the portal (stdio, JSON-RPC 2.0, one message per line). Three tools:
@@ -37,8 +37,13 @@ const rulesSchema = {
     description: '쓰지 않을 말. 문자열("솔루션", "적습니다 → 기재합니다") 또는 {"term":"적습니다","use":"기재합니다"}. 앞말에 붙는 표현은 "~을 통해"처럼 적는다. 고치지 못하고 남은 곳은 결과와 따로 알려 준다.' },
   contract: { type: 'string', enum: CONTRACT_BASES.map(basis => basis.id),
     description: `계약서일 때 근거 법률. ${CONTRACT_BASES.map(basis => `${basis.id}=${basis.label}`).join(', ')}. 계약 용어와 의무·범위·기한 표현을 잠그고 맞춤법과 금지어만 고친다.` },
+  documentType: { type: 'string', enum: DOCUMENT_TYPES.map(type => type.id),
+    description: `문서 종류. ${DOCUMENT_TYPES.map(type => `${type.id}=${type.label}`).join(', ')}. 계약서는 contract로 정한다.` },
+  range: { type: 'string', enum: ['wording', 'spelling'], description: '고칠 범위. wording=표현까지(기본), spelling=맞춤법·띄어쓰기만. 계약서는 늘 spelling.' },
+  ending: { type: 'string', enum: ['keep', ...ENDINGS.map(item => item.id)],
+    description: `평서문의 끝맺음. keep=원문 그대로(기본), ${ENDINGS.map(item => `${item.id}=${item.label}`).join(', ')}. 질문·요청·제목·인용은 바꾸지 않는다.` },
   strict: { type: 'boolean', default: true, description: '기본 엔진의 보존 검사도 함께 적용한다. false면 슈퍼세종엔진 검사만 쓴다. 규칙을 넣었을 때만 해당.' },
-  rulesPath: { type: 'string', description: 'keep·ban·contract·strict를 담은 JSON 파일의 절대 경로. 함께 넣은 keep·ban은 파일 목록에 더해진다.' }
+  rulesPath: { type: 'string', description: 'keep·ban·contract·documentType·range·ending·strict를 담은 JSON 파일의 절대 경로. 함께 넣은 keep·ban은 파일 목록에 더해진다.' }
 };
 const RULE_KEYS = Object.keys(rulesSchema);
 
@@ -175,7 +180,8 @@ async function callRules(args: Message): Promise<RewriteRules | undefined> {
   const joined = (key: 'keep' | 'ban'): unknown =>
     Array.isArray(base[key]) && Array.isArray(args[key]) ? [...base[key], ...args[key]] : args[key] ?? base[key];
   try {
-    return parseRules({ ...base, keep: joined('keep'), ban: joined('ban'), contract: args.contract ?? base.contract, strict: args.strict ?? base.strict });
+    return parseRules({ ...base, keep: joined('keep'), ban: joined('ban'), contract: args.contract ?? base.contract, strict: args.strict ?? base.strict,
+      documentType: args.documentType ?? base.documentType, range: args.range ?? base.range, ending: args.ending ?? base.ending });
   } catch (error) { throw new InvalidArguments((error as Error).message); }
 }
 
@@ -187,11 +193,14 @@ function listed(title: string, total: number, items: string[]): string | false {
 
 /** What the user should know about the rules, apart from the text: none of these places was changed. */
 function rulesSummary(rules: RulesReport): string {
-  const { applied, left, leftTotal, basis, basisTotal, plain, plainTotal } = rules;
+  const { applied, left, leftTotal, basis, basisTotal, plain, plainTotal, ending = [], endingTotal = 0 } = rules;   // an older portal sends no ending
+  const type = DOCUMENT_TYPES.find(item => item.id === applied.documentType)?.label;
+  const chosen = ENDINGS.find(item => item.id === applied.ending)?.label;
   const contract = CONTRACT_BASES.find(item => item.id === applied.contract)?.label;
   return lines(
-    `적용한 규칙: ${[applied.keep && `지킬 낱말 ${applied.keep}개`, applied.ban && `금지어 ${applied.ban}개`, contract && `${contract} 용어 잠금`].filter(Boolean).join(', ')}`,
+    `적용한 규칙: ${[type, applied.range === 'spelling' && '맞춤법만', chosen && `끝맺음 ${chosen}`, applied.keep && `지킬 낱말 ${applied.keep}개`, applied.ban && `금지어 ${applied.ban}개`, contract && `${contract} 용어 잠금`].filter(Boolean).join(', ')}`,
     listed(`남은 금지어 ${leftTotal}곳:`, leftTotal, left.map(item => `${item.term}${item.use ? ` → ${item.use}` : ''}: ${item.sentence}`)),
+    listed(`끝맺음을 바꾸지 못한 문장 ${endingTotal}곳:`, endingTotal, ending.map(item => item.sentence)),
     listed(`다른 법의 용어 ${basisTotal}곳(바꾸지 않음):`, basisTotal, basis.map(item => `${item.term} → ${item.expected}: ${item.sentence}`)),
     listed(`쉬운 말로 바꿔도 되는 용어 ${plainTotal}곳(바꾸지 않음):`, plainTotal, plain.map(item => `${item.term} → ${item.plain}: ${item.sentence}`)));
 }
@@ -234,7 +243,7 @@ async function humanizeFile(client: PortalClient, args: Message, progress: (mess
   if (office && args.strength !== undefined && options.strength !== 'normal')
     throw new InvalidArguments('DOCX·PPTX는 서식을 지키기 위해 강도를 고를 수 없고 보통으로만 다듬습니다. strength를 빼고 다시 요청해 주세요.');
   if (office && RULE_KEYS.some(key => args[key] !== undefined))
-    throw new InvalidArguments('지킬 낱말, 금지어, 계약 용어 잠금은 아직 TXT·MD 파일과 직접 입력한 글에만 쓸 수 있습니다.');
+    throw new InvalidArguments('문서 종류와 글 규칙은 아직 TXT·MD 파일과 직접 입력한 글에만 쓸 수 있습니다.');
   const rules = await callRules(args);
   const info = await stat(source).catch(() => undefined);
   if (!info?.isFile()) throw new InvalidArguments('원본 파일을 찾을 수 없습니다.');

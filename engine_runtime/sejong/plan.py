@@ -52,6 +52,8 @@ from __future__ import annotations
 
 import hashlib
 import math
+import re
+from dataclasses import replace
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 from . import config as C
@@ -100,6 +102,8 @@ def requested_tiers(options: Options, flags: C.Flags, rules: Optional[Rules] = N
 
 
 def review_wanted(options: Options, flags: C.Flags, rules: Optional[Rules] = None) -> bool:
+    if rules and rules.range == "spelling":          # the word lists miss most spelling errors, so the model proofreads
+        return True
     if rules and rules.contract:
         return False
     if options.input_kind == "text-file" and options.strength == "normal":
@@ -107,7 +111,9 @@ def review_wanted(options: Options, flags: C.Flags, rules: Optional[Rules] = Non
     return C.open_review_enabled(flags, options.strength)
 
 
-def review_limit(nominable: int) -> int:
+def review_limit(nominable: int, rules: Optional[Rules] = None) -> int:
+    if rules and rules.range == "spelling":          # any sentence may hold an error; each fix must be spelling-sized
+        return max(REVIEW_MIN, nominable)
     return max(REVIEW_MIN, math.ceil(REVIEW_SHARE * nominable))
 
 
@@ -177,6 +183,32 @@ def _ban_findings(doc: Document, spans: Sequence[Span], rules: Optional[Rules],
             guides[finding.id] = TM.ban_guide(rule)
             out.append(finding)
     return out, guides
+
+
+def _ending_findings(doc: Document, ctas: Sequence[CtaUnit], rules: Optional[Rules],
+                     first: int) -> Tuple[List[Finding], Dict[str, str]]:
+    """FIX request findings for statements that do not end the way the owner chose, on their last word."""
+    out: List[Finding] = []
+    guides: Dict[str, str] = {}
+    if not rules or not rules.ending:
+        return out, guides
+    calls = {c.sentence for c in ctas}
+    for unit in doc.units:
+        if unit.id in calls or not TM.ending_wanted(unit, rules.ending):
+            continue
+        body = unit.text.rstrip()
+        line = doc.text[doc.text.rfind("\n", 0, unit.start) + 1:unit.start], doc.text[unit.start + len(body):].split("\n", 1)[0]
+        alone = not re.search(r"[0-9A-Za-z가-힣]", "".join(line))
+        guides[f"F{first + len(out)}"] = TM.ending_guide(rules.ending, alone)
+        out.append(Finding(id=f"F{first + len(out)}", rule=TM.ENDING_RULE, tier="FIX", action="request", sentence=unit.id,
+                           start=unit.start + max(body.rfind(" "), body.rfind("\n")) + 1, end=unit.start + len(body)))
+    return out, guides
+
+
+def _only_spelling(findings: Sequence[Finding]) -> List[Finding]:
+    """Range spelling: spelling rules (SSJ-N) and the owner's own rules may ask for an edit, the rest is only reported."""
+    return [f if f.action == "report" or f.rule.startswith("SSJ-N") or f.rule in (TM.BAN_RULE, TM.ENDING_RULE)
+            else replace(f, action="report") for f in findings]
 
 
 def _deterministic(text: str, findings: Sequence[Finding]) -> List[DeterministicFix]:
@@ -277,11 +309,16 @@ def build_plan(chunk_text: str, *, options: Options, chunk: Optional[ChunkInfo] 
     findings = _findings(doc, options, spans)
     banned, own_guides = _ban_findings(doc, spans, rules, len(findings) + 1)
     findings = findings + banned
+    ctas = _cta_units(doc)
+    endings, ending_guides = _ending_findings(doc, ctas, rules, len(findings) + 1)
+    findings, own_guides = findings + endings, {**own_guides, **ending_guides}
+    if rules and rules.range == "spelling":
+        findings = _only_spelling(findings)
     requests = _requests(doc, findings, requested_tiers(options, flags, rules), options.strength, own_guides)
     deterministic, dropped = _verified(doc, chunk_text, _deterministic(chunk_text, findings), spans, options, flags)
 
     review_count = sum(1 for unit in doc.units if nominable(unit, spans)) if review_wanted(options, flags, rules) else 0
-    review = OpenReview(enabled=review_count > 0, max_sentences=review_limit(review_count) if review_count else 0)
+    review = OpenReview(enabled=review_count > 0, max_sentences=review_limit(review_count, rules) if review_count else 0)
     rewrite = options.strength == "rewrite"
     resolved = Options(input_kind=options.input_kind, strength=options.strength, genre=options.genre,
                        fix_colloquial=options.fix_colloquial, deterministic_fix=options.deterministic_fix,
@@ -292,7 +329,6 @@ def build_plan(chunk_text: str, *, options: Options, chunk: Optional[ChunkInfo] 
         from . import rewrite as RW                 # late: rewrite reads plan helpers
         paragraphs = RW.plan_paragraphs(doc, spans)
 
-    ctas = _cta_units(doc)
     cta_of = {c.sentence: c.id for c in ctas}
     findings_of: Dict[str, List[str]] = {}
     for f in findings:

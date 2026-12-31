@@ -32,7 +32,9 @@ const elements = {
   rulesControls: document.querySelector("#rules-controls"),
   rulesKeep: document.querySelector("#rules-keep"),
   rulesBan: document.querySelector("#rules-ban"),
-  rulesContract: document.querySelector("#rules-contract"),
+  rulesType: document.querySelector("#rules-type"),
+  rulesRange: document.querySelector("#rules-range"),
+  rulesEnding: document.querySelector("#rules-ending"),
   rulesStrict: document.querySelector("#rules-strict"),
   rulesSummary: document.querySelector("#rules-summary"),
   rulesNote: document.querySelector("#rules-note"),
@@ -124,25 +126,37 @@ if (!desktop) {
 // health.rulesAvailable: the portal runs jobs with the owner's terms on Super Sejong. An older portal does not, and the
 // form is hidden and unused.
 let rulesAvailable = false;
-const ruleFields = [elements.rulesKeep, elements.rulesBan, elements.rulesContract, elements.rulesStrict];
-const rulesForm = () => ({ keep: elements.rulesKeep.value, ban: elements.rulesBan.value, contract: elements.rulesContract.value, strict: elements.rulesStrict.checked });
+const ruleFields = [elements.rulesKeep, elements.rulesBan, elements.rulesType, elements.rulesRange, elements.rulesEnding, elements.rulesStrict];
+const rulesForm = () => ({ keep: elements.rulesKeep.value, ban: elements.rulesBan.value, type: elements.rulesType.value, range: elements.rulesRange.value,
+  ending: elements.rulesEnding.value, strict: elements.rulesStrict.checked });
+// A contract gets spelling only; every other kind is recommended to have its wording edited as well.
+function recommendRange(changed) {
+  const contract = elements.rulesType.value.startsWith("contract-");
+  if (changed) elements.rulesRange.value = contract ? "spelling" : "";
+  elements.rulesRange.disabled = contract;
+  elements.rulesRange.options[0].textContent = contract ? "표현까지" : "표현까지(추천)";
+  elements.rulesRange.options[1].textContent = contract ? "맞춤법만(추천)" : "맞춤법만";
+}
 const currentRules = () => rulesAvailable && !officeDocument ? rulesFromForm(rulesForm()) : undefined;
 try {
   const saved = JSON.parse(storage.get("humanize-rules") ?? "null");
   if (saved && typeof saved === "object") {
     elements.rulesKeep.value = String(saved.keep ?? "");
     elements.rulesBan.value = String(saved.ban ?? "");
-    elements.rulesContract.value = ["national", "local", "private"].includes(saved.contract) ? saved.contract : "";
+    const pick = (field, value) => { field.value = String(value ?? ""); if (field.selectedIndex < 0) field.value = ""; };
+    pick(elements.rulesType, saved.type ?? (saved.contract ? `contract-${saved.contract}` : ""));   // saved before the kinds existed
+    pick(elements.rulesRange, elements.rulesType.value.startsWith("contract-") ? "spelling" : saved.range);
+    pick(elements.rulesEnding, saved.ending);
     elements.rulesStrict.checked = saved.strict !== false;
   }
 } catch {}
-for (const field of ruleFields) field.addEventListener("input", () => { storage.set("humanize-rules", JSON.stringify(rulesForm())); refreshControls(); });
+recommendRange(false);
+for (const field of ruleFields) field.addEventListener("input", () => { if (field === elements.rulesType) recommendRange(true); storage.set("humanize-rules", JSON.stringify(rulesForm())); refreshControls(); });
 
 function renderRules() {
   const rules = currentRules();
-  const contract = elements.rulesContract.selectedOptions[0]?.textContent;
-  elements.rulesSummary.textContent = rules ? [rules.keep.length && `지킬 낱말 ${rules.keep.length}개`, rules.ban.length && `금지어 ${rules.ban.length}개`,
-    rules.contract && contract].filter(Boolean).join(" · ") : "";
+  const chosen = field => field.value ? field.selectedOptions[0]?.textContent.replace("(추천)", "") : "";
+  elements.rulesSummary.textContent = rules ? [chosen(elements.rulesType), chosen(elements.rulesRange), rules.ending && `끝맺음 ${chosen(elements.rulesEnding)}`, rules.keep.length && `지킬 낱말 ${rules.keep.length}개`, rules.ban.length && `금지어 ${rules.ban.length}개`].filter(Boolean).join(" · ") : "";
   const blocked = Boolean(rules) && rewriteStrength === "rewrite";
   elements.rulesNote.hidden = !blocked;
   elements.rulesNote.textContent = blocked ? "'매우 강하게(다시쓰기)'에서는 쓸 수 없어요. 다른 강도를 골라 주세요." : "";
@@ -440,6 +454,7 @@ function refreshControls() {
   elements.rewriteControls.hidden = !showRewriteControls;
   elements.rulesControls.hidden = !rulesAvailable || Boolean(officeDocument);
   ruleFields.forEach(field => { field.disabled = running || importing; });
+  if (!elements.rulesRange.disabled) recommendRange(false);
   renderRules();
   elements.rewriteOptionList.querySelectorAll("input").forEach(input => { input.disabled = running || importing; });
   elements.fileButton.disabled = running || importing;

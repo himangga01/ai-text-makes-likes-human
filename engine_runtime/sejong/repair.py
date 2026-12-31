@@ -29,6 +29,7 @@ from typing import Dict, List, Optional, Sequence, Set
 from . import commas as K
 from . import config as C
 from . import josa as J
+from . import terms as TM
 from . import norms as N
 from . import voice_gate as VG
 from . import voice_repair as VR
@@ -45,7 +46,7 @@ class RepairResult:
 
 
 def repair_sentence(plan: Plan, src_text: str, kind: str, text: str, unit, *,
-                    flags: C.Flags) -> (str, List[str], Dict[str, int]):
+                    flags: C.Flags, new_ending: bool = False) -> (str, List[str], Dict[str, int]):
     """Repair one edited sentence; returns (text, actions, counts)."""
     actions: List[str] = []
     counts = {key: 0 for key in COUNT_KEYS}
@@ -56,7 +57,8 @@ def repair_sentence(plan: Plan, src_text: str, kind: str, text: str, unit, *,
             text = fixed
             actions.append("norm_fix")
             counts["normFixes"] = len(applied)
-    if text != src_text and C.family_mode(flags, "voice") != "off":
+    # A sentence asked to take the owner's ending keeps the writer's: grafting would put the old one back.
+    if text != src_text and not new_ending and C.family_mode(flags, "voice") != "off":
         violations = VG.blocking(VG.compare_texts(src_text, text, kind=kind, fix_colloquial=options.fix_colloquial))
         if violations:
             repaired, done = VR.repair_pair(unit, text, violations, fix_colloquial=options.fix_colloquial)
@@ -90,9 +92,11 @@ def repair_candidate(plan: Plan, doc: Document, texts: Sequence[str], edited: Se
     """Repair every edited sentence of a candidate (3.7). `doc` is the source chunk (plan.source_document)."""
     flags = flags if flags is not None else C.Flags.from_env()
     result = RepairResult(texts=list(texts))
+    endings = {r.sentence for r in plan.requests if TM.ENDING_RULE in r.rules}
     for index in sorted(edited):
         unit = doc.units[index]
-        text, actions, counts = repair_sentence(plan, unit.text, unit.kind, texts[index], unit, flags=flags)
+        text, actions, counts = repair_sentence(plan, unit.text, unit.kind, texts[index], unit, flags=flags,
+                                                new_ending=unit.id in endings)
         result.texts[index] = text
         if actions:
             result.repairs[index] = actions

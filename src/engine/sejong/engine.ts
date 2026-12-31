@@ -36,7 +36,7 @@ import type { HumanizeRequest, HumanizeResult, HumanizeWarning } from '../humani
 import { HUMANIZE_MODEL, HUMANIZE_REASONING_EFFORT, type ModelSettings } from '../model-policy.js';
 import type { ChunkEntry, GateResult } from '../python-engine.js';
 import { checkDirectTextFidelity } from '../direct-text-fidelity.js';
-import { bannedNouns, type RewriteRules } from '../rules.js';
+import { bannedNouns, DOCUMENT_TYPES, type RewriteRules } from '../rules.js';
 import { parseRewriteOptions, type RewriteOptions } from '../rewrite-policy.js';
 import { sejongFlags } from './config.js';
 import { buildSejongPrompt, seamContextFrom } from './prompt.js';
@@ -381,7 +381,8 @@ export class SejongEngine {
     // Requests without options (legacy API callers) take the most conservative route, like a text file.
     const requested = parseRewriteOptions(request.rewriteOptions?.inputKind, request.rewriteOptions?.strength);
     const rewriteOptions: RewriteOptions = requested ?? { inputKind: 'text-file', strength: 'normal' };
-    const genre: SejongGenre = sejongFlags(this.env).genreDefault;
+    const genre: SejongGenre = request.rules?.contract ? 'document'
+      : DOCUMENT_TYPES.find(type => type.id === request.rules?.documentType)?.genre ?? sejongFlags(this.env).genreDefault;
     const totalStartedAt = this.now();
     this.ensureActive(request.signal);
     const warnings: HumanizeWarning[] = [];
@@ -500,8 +501,9 @@ export class SejongEngine {
     // normalised speech level and the change rate itself).
     const gateMode = rewriteOptions.strength === 'rewrite' ? 'rewrite' as const : undefined;
     const verifyDocument = (): Promise<GateResult> => gateMode
-      ? this.python.verifyDocument(sourcePath, finalPath, request.signal, 1, undefined, gateMode)
-      : this.python.verifyDocument(sourcePath, finalPath, request.signal);
+      ? this.python.verifyDocument(sourcePath, finalPath, request.signal, 1, undefined, gateMode, request.rules ? rulesFile : undefined)
+      : request.rules ? this.python.verifyDocument(sourcePath, finalPath, request.signal, 1, undefined, undefined, rulesFile)
+        : this.python.verifyDocument(sourcePath, finalPath, request.signal);
     let fullGate: GateResult = await verifyDocument();
     if (fullGate.status === 'error') throw new EngineError('VALIDATION_FAILED', false, 'Full-document validation failed');
     const gates = [fullGate];
@@ -524,7 +526,9 @@ export class SejongEngine {
     const findings = rules ? await this.python.readTermsReport(request.workspace.root) : undefined;
     if (rules && findings) {
       request.onEvent({ type: 'rules-report', applied: { keep: rules.keep.length, ban: rules.ban.length,
-        ...(rules.contract ? { contract: rules.contract } : {}), strict: rules.strict }, ...findings });
+        ...(rules.contract ? { contract: rules.contract } : {}), strict: rules.strict,
+        ...(rules.documentType ? { documentType: rules.documentType } : {}), ...(rules.range ? { range: rules.range } : {}),
+        ...(rules.ending ? { ending: rules.ending } : {}) }, ...findings });
     }
     const finals = results.map(result => result.final);
     const reverted: Record<string, number> = {};

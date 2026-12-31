@@ -25,6 +25,7 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
+from difflib import SequenceMatcher
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable, List, Optional, Sequence, Tuple
@@ -34,7 +35,12 @@ from .types import BanRule, Rules
 BAN_RULE = "USER-BAN"
 CONTRACTS = ("national", "local", "private")      # 국가계약, 지방계약, 민간 계약
 MAX_WORDS, MIN_CHARS, MAX_CHARS = 300, 2, 60
-_FIELDS = {"version", "keep", "ban", "contract", "strict"}
+ENDING_RULE = "USER-ENDING"
+# The ending the owner may choose for statements, and its speech level (voice.py). "keep" is the source's own ending.
+ENDINGS = {"nominal": "NOMINAL", "haera": "HAERA", "hapsyo": "HAPSYO", "haeyo": "HAEYO"}
+RANGES = ("wording", "spelling")
+DOCUMENT_TYPES = ("report", "blog", "notice", "promotion")     # src/engine/rules.ts turns the kind into the genre
+_FIELDS = {"version", "keep", "ban", "contract", "strict", "documentType", "range", "ending"}
 
 
 class RulesError(ValueError):
@@ -82,9 +88,74 @@ def parse(value: Any) -> Optional[Rules]:
         raise RulesError("strict must be true or false")
     if set(keep) & {term.lstrip("~") for term in ban}:
         raise RulesError("a word cannot be both kept and banned")
-    if not keep and not ban and contract is None:
+    reach, ending = value.get("range"), value.get("ending")
+    if reach is not None and reach not in RANGES:
+        raise RulesError("range must be wording or spelling")
+    if ending is not None and (not isinstance(ending, str) or ending not in ("keep", *ENDINGS)):
+        raise RulesError("ending must be keep, nominal, haera, hapsyo or haeyo")
+    reach, ending = (None if reach == "wording" else reach), (None if ending == "keep" else ending)
+    kind = value.get("documentType")
+    if kind is not None and kind not in DOCUMENT_TYPES:
+        raise RulesError("documentType must be report, blog, notice or promotion")
+    if not keep and not ban and contract is None and reach is None and ending is None and kind is None:
         return None
-    return Rules(keep=keep, ban=list(ban.values()), contract=contract, strict=strict)
+    return Rules(keep=keep, ban=list(ban.values()), contract=contract, strict=strict, range=reach, ending=ending)
+
+
+# --------------------------------------------------------------------------
+# the chosen ending, and what counts as a spelling fix
+# --------------------------------------------------------------------------
+_ENDING_GUIDE = {"nominal": "「~함」, 「~음」처럼 명사형으로 끝내", "haera": "「~한다」, 「~했다」, 「~이다」로 끝내",
+                 "hapsyo": "「~합니다」, 「~했습니다」, 「~입니다」로 끝내", "haeyo": "「~해요」, 「~했어요」, 「~예요」로 끝내"}
+
+
+def ending_guide(ending: str, alone: bool = True) -> str:
+    """`alone`: the sentence has its line to itself. A noun ending drops its full stop there; between two sentences of
+    one line the stop stays, or they would run together."""
+    mark = "" if ending != "nominal" else " 마침표는 뺀다." if alone else " 마침표는 그대로 둔다."
+    return f"글쓴이가 고른 끝맺음: 마지막 서술어만 {_ENDING_GUIDE[ending]}고, 시제·부정·의무·추측과 나머지 낱말은 그대로 둔다.{mark}"
+
+
+def ending_wanted(unit: Any, ending: Optional[str]) -> bool:
+    """A plain statement that ends otherwise. Questions, commands, proposals and requests, headings, quotations and
+    lines without a predicate keep their form: the choice is about how statements end."""
+    from . import voice as V
+    if not ending or unit.kind not in ("body", "list"):
+        return False
+    found = V.features(unit.text, unit.kind)
+    return (found.sig.level in V.FINITE and found.sig.level != ENDINGS[ending] and found.sig.mood == "DECL"
+            and not found.directive and not found.question)
+
+
+# The five consonant families that spelling mixes up (께/게, 째/채, 겟/깃): each first consonant by its plain one.
+_PLAIN_INITIAL = {1: 0, 15: 0, 4: 3, 16: 3, 8: 7, 17: 7, 10: 9, 13: 12, 14: 12}
+# Corrections whose syllables have less in common: the subject particle, and 화일/파일, 후라이/프라이.
+_SPELLING_PAIRS = {("이", "가"), ("가", "이"), ("화", "파"), ("후", "프")}
+
+
+def _near(a: str, b: str) -> bool:
+    """Two syllables that spelling could confuse: at least two of first consonant, vowel and final are the same."""
+    x, y = ord(a) - 0xAC00, ord(b) - 0xAC00
+    if not (0 <= x < 11172 and 0 <= y < 11172):
+        return a == b
+    first = [_PLAIN_INITIAL.get(n // 588, n // 588) for n in (x, y)]
+    same = (first[0] == first[1]) + (x % 588 // 28 == y % 588 // 28) + (x % 28 == y % 28)
+    return same >= 2 or (a, b) in _SPELLING_PAIRS
+
+
+def spelling_sized(before: str, after: str) -> bool:
+    """Whether every difference looks like spelling: spaces and marks may change freely, a run of at most two syllables
+    may change into as many syllables that are each near the old one (써/서, 되/돼, 몇일/며칠). A longer run, a dropped or
+    added syllable and a syllable that sounds otherwise (갑/을, 비/해) are other words."""
+    a, b = (re.sub(r"[^0-9A-Za-z가-힣]", "", text) for text in (before, after))
+    for tag, i, j, k, m in SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if tag == "equal":
+            continue
+        if tag != "replace" or j - i != m - k or j - i > 2:
+            return False
+        if not all(_near(x, y) for x, y in zip(a[i:j], b[k:m])):
+            return False
+    return True
 
 
 # --------------------------------------------------------------------------
@@ -227,11 +298,13 @@ def report(text: str, rules: Rules) -> dict:
     masked = D.masked_text(text, hidden)
     if rules.keep:                                               # inside a heading the span above is the heading's
         masked = _keep_pattern(tuple(rules.keep)).sub(lambda m: T.MASK_CHAR * len(m.group()), masked)
-    left, basis, plain = [], [], []
+    left, basis, plain, ending = [], [], [], []
     other = {"national": "local", "local": "national"}.get(rules.contract or "")
     for unit in doc.units:
         body = masked[unit.start:unit.end]
-        sentence = re.sub(r"\A[#>\s]+", "", unit.text)[:MAX_SENTENCE]
+        sentence = re.sub(r"\A(?:[#>\s]+|[-*+]\s+)+", "", unit.text)[:MAX_SENTENCE]
+        if ending_wanted(unit, rules.ending):
+            ending.append({"sentence": sentence})
         for start, end, rule in ban_hits(body, rules.ban):
             left.append({"term": rule.term, "sentence": sentence, **({"use": rule.use} if rule.use else {})})
         if other:
@@ -242,4 +315,5 @@ def report(text: str, rules: Rules) -> dict:
             hits = [(m.start(), item) for item in contract_data()["plain"] for m in _plain_pattern(item["term"]).finditer(body)]
             plain += [{"term": item["term"], "plain": item["plain"], "sentence": sentence} for _, item in sorted(hits, key=lambda h: h[0])]
     return {"left": left[:MAX_LISTED], "leftTotal": len(left), "basis": basis[:MAX_LISTED], "basisTotal": len(basis),
-            "plain": plain[:MAX_LISTED], "plainTotal": len(plain)}
+            "plain": plain[:MAX_LISTED], "plainTotal": len(plain),
+            "ending": ending[:MAX_LISTED], "endingTotal": len(ending)}
