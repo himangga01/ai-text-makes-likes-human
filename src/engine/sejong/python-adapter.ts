@@ -533,7 +533,8 @@ export function parseTermsReport(value: unknown): RulesFindings {
   return {
     left: entries('left', ['term', 'sentence'], ['use']), leftTotal: integer(root.leftTotal, 'terms report.leftTotal'),
     basis: entries('basis', ['term', 'expected', 'sentence']), basisTotal: integer(root.basisTotal, 'terms report.basisTotal'),
-    plain: entries('plain', ['term', 'plain', 'sentence']), plainTotal: integer(root.plainTotal, 'terms report.plainTotal')
+    plain: entries('plain', ['term', 'plain', 'sentence']), plainTotal: integer(root.plainTotal, 'terms report.plainTotal'),
+    ending: entries('ending', ['sentence']), endingTotal: integer(root.endingTotal, 'terms report.endingTotal')
   };
 }
 
@@ -717,13 +718,14 @@ export class SejongPython {
   /** Legacy gate JSON on stdout (DESIGN 5.1 `verify`), mapped exactly as PythonEngine.verify() maps it. `mode`
    * 'rewrite' verifies per paragraph with the rules of strength rewrite (WP-19); the default is the edit gate. */
   async verifyDocument(before: string, after: string, signal: AbortSignal, attempt: 1 | 2 = 1, context?: string,
-    mode?: 'edit' | 'rewrite'): Promise<GateResult> {
+    mode?: 'edit' | 'rewrite', rules?: string): Promise<GateResult> {
     const beforePath = path.resolve(before);
     const result = await this.run('verify', [
       '--before', beforePath, '--after', path.resolve(after),
       ...(context ? ['--context', path.resolve(context)] : []),
       '--attempt', String(attempt),
-      ...(mode === 'rewrite' ? ['--mode', 'rewrite'] : [])
+      ...(mode === 'rewrite' ? ['--mode', 'rewrite'] : []),
+      ...(rules ? ['--rules', path.resolve(rules)] : [])
     ], path.dirname(beforePath), signal);
     if (![0, 1, 2, 3].includes(result.exitCode)) throw invalid('Unexpected gate exit code');
     const exitCode = result.exitCode as 0 | 1 | 2 | 3;

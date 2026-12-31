@@ -91,7 +91,9 @@
           }
         },
         "contract": {"enum": ["national", "local", "private"]},
-        "strict": {"type": "boolean"}
+        "strict": {"type": "boolean"},
+        "range": {"enum": ["spelling"]},
+        "ending": {"enum": ["nominal", "haera", "hapsyo", "haeyo"]}
       }
     },
     "ownWord": {"type": "string", "minLength": 2, "maxLength": 60},

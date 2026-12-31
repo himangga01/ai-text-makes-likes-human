@@ -123,22 +123,41 @@
         </section>
 
         <details id="rules-controls" class="rules-controls" hidden>
-          <summary>지킬 낱말과 금지어 <span id="rules-summary" class="rules-summary"></span></summary>
+          <summary>문서 종류와 글 규칙 <span id="rules-summary" class="rules-summary"></span></summary>
+          <div class="rules-row rules-choices">
+            <label for="rules-type">문서 종류
+              <select id="rules-type">
+                <option value="">정하지 않음</option>
+                <option value="report">보고서·제안서</option>
+                <option value="blog">블로그</option>
+                <option value="notice">공지·안내문</option>
+                <option value="promotion">홍보글</option>
+                <option value="contract-national">계약서(국가계약)</option>
+                <option value="contract-local">계약서(지방계약)</option>
+                <option value="contract-private">계약서(민간 계약)</option>
+              </select></label>
+            <label for="rules-range">고칠 범위
+              <select id="rules-range">
+                <option value="">표현까지</option>
+                <option value="spelling">맞춤법만</option>
+              </select></label>
+            <label for="rules-ending">끝맺음
+              <select id="rules-ending">
+                <option value="">원문 그대로</option>
+                <option value="nominal">~함, ~음</option>
+                <option value="haera">~한다</option>
+                <option value="hapsyo">~합니다</option>
+                <option value="haeyo">~해요</option>
+              </select></label>
+          </div>
           <div class="rules-grid">
             <label for="rules-keep"><span>지킬 낱말</span>
               <textarea id="rules-keep" rows="4" placeholder="본사&#10;안전관리자" aria-describedby="rules-help"></textarea></label>
             <label for="rules-ban"><span>금지어</span>
               <textarea id="rules-ban" rows="4" placeholder="솔루션&#10;적습니다 → 기재합니다&#10;~을 통해" aria-describedby="rules-help"></textarea></label>
           </div>
-          <p id="rules-help">한 줄에 하나씩 적어요. 바꿀 말이 있으면 화살표(→) 뒤에 적어요. 규칙을 넣은 글은 슈퍼세종엔진이 다듬어요. 낱말은 이 기기에만 저장해요.</p>
+          <p id="rules-help">낱말은 한 줄에 하나씩 적어요. 바꿀 말이 있으면 화살표(→) 뒤에 적어요. 끝맺음은 평서문만 바꾸고 질문과 요청은 그대로 둬요. 여기서 고른 게 있으면 슈퍼세종엔진이 다듬어요. 낱말은 이 기기에만 저장해요.</p>
           <div class="rules-row">
-            <label for="rules-contract">계약서
-              <select id="rules-contract">
-                <option value="">아님</option>
-                <option value="national">국가계약</option>
-                <option value="local">지방계약</option>
-                <option value="private">민간 계약</option>
-              </select></label>
             <label><input id="rules-strict" type="checkbox" checked> 두 엔진으로 검사</label>
           </div>
           <p id="rules-note" class="rules-note" hidden></p>
@@ -279,7 +298,7 @@ tool_timeout_sec = 3600</code></pre>
           </ul>
           <p><code>strength</code>는 <code>normal</code>(기본), <code>medium</code>, <code>strong</code>, <code>very-strong</code>, <code>rewrite</code> 중 하나이고, <code>engine</code>은 <code>codex</code>(기본) 또는 <code>claude</code>입니다. DOCX·PPTX는 보통으로만 다듬으므로 <code>strength</code>를 주면 거절됩니다.</p>
 
-          <p>규칙으로 <code>keep</code>(지킬 낱말), <code>ban</code>(금지어), <code>contract</code>(<code>national</code>, <code>local</code>, <code>private</code>), <code>rulesPath</code>(규칙 JSON 파일의 절대 경로)도 받습니다. 규칙을 넣은 작업은 슈퍼세종엔진이 처리합니다. 고치지 못하고 남은 금지어는 결과와 따로 알려 줍니다.</p>
+          <p>규칙으로 <code>keep</code>(지킬 낱말), <code>ban</code>(금지어), <code>contract</code>(<code>national</code>, <code>local</code>, <code>private</code>), <code>documentType</code>(문서 종류), <code>range</code>(고칠 범위), <code>ending</code>(끝맺음), <code>rulesPath</code>(규칙 JSON 파일의 절대 경로)도 받습니다. 규칙을 넣은 작업은 슈퍼세종엔진이 처리합니다. 고치지 못하고 남은 금지어는 결과와 따로 알려 줍니다.</p>
 
           <h3>문제가 생겼을 때</h3>
           <ul>

@@ -51,6 +51,7 @@ from . import plan as PL
 from . import repair as RP
 from . import terms as TM
 from . import verify as VF
+from . import voice as V
 from .types import (CheckReport, Plan, RetryItem, Rules, SentenceVerdict, Violation, empty_counts,
                     empty_request_status, is_code)
 
@@ -77,6 +78,8 @@ def _violation(code: str, sentence: str, detail: str = "", family: Optional[str]
 def _request_fixed(rule: str, text: str, genre: str, rules: Optional[Rules] = None) -> bool:
     if rule == TM.BAN_RULE:
         return not (rules and TM.ban_hits(text, rules.ban))
+    if rule == TM.ENDING_RULE:
+        return bool(rules and rules.ending) and V.level_of(text) == TM.ENDINGS[rules.ending]
     rule_def = D.RULES.get(rule)
     if rule_def is None:
         return True
@@ -119,6 +122,11 @@ class _State:
         return bool(request and set(request.rules) & set(POLARITY_RULES) and text != self.base[k]
                     and all(D.request_fixed(rule, text) for rule in request.rules if rule in POLARITY_RULES))
 
+    def new_ending(self, k: int, text: str) -> bool:
+        """A sentence asked to take the owner's ending, that has it now: the speech-level locks do not apply to it."""
+        request = self.request_at.get(self.doc.units[k].id)
+        return bool(request and TM.ENDING_RULE in request.rules and _request_fixed(TM.ENDING_RULE, text, "", self.plan.rules))
+
     def term_violations(self, cand: AP.Candidate) -> List[Violation]:
         """What the owner's terms add to the families: a banned word the rewrite brought in, a changed legal word of a
         contract, and a sentence the caller's own check objected to. (A lost kept word is the floor's
@@ -133,9 +141,13 @@ class _State:
                 continue
             if TM.introduced(self.src[k], text, rules.ban):
                 found.append(_violation("banned_word_added", unit.id, family="floor"))
-            if rules.contract and TM.contract_changed(self.src[k], text, rules.ban):
+            asked = self.request_at.get(unit.id)
+            own = bool(asked and {TM.BAN_RULE, TM.ENDING_RULE} & set(asked.rules))
+            if rules.range == "spelling" and not own and not TM.spelling_sized(self.base[k], text):
+                found.append(_violation("beyond_spelling", unit.id, family="floor"))
+            if (rules.contract or rules.range == "spelling") and TM.contract_changed(self.src[k], text, rules.ban):
                 found.append(_violation("contract_word_changed", unit.id, family="floor"))
-            if unit.id in self.objections and text != self.base[k]:
+            if unit.id in self.objections and text != self.base[k] and not self.new_ending(k, text):
                 found.append(_violation("default_check_failed", unit.id, family="meaning"))
         return found
 
@@ -151,6 +163,9 @@ class _State:
                 a, b = cand.spans[k]
                 licensed[k] = self.licensed_meaning(k, cand.text[a:b])
         found = [v for v in found if not (v.code in LICENSED_BY_POLARITY_RULES and licensed.get(self.index.get(v.sentence or "")))]
+        if self.plan.rules and self.plan.rules.ending:
+            taken = {u.id for k, u in enumerate(self.doc.units) if self.new_ending(k, cand.text[slice(*cand.spans[k])])}
+            found = [v for v in found if not (v.code in VF.LICENSED_BY_ENDING and v.sentence in taken)]
         found.extend(self.term_violations(cand))
         enforced, shadow = VF.classify(self.flags, found)
         per: Dict[int, List[Violation]] = {}

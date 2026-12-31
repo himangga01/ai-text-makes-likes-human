@@ -7,8 +7,24 @@ export const CONTRACT_BASES = [
   { id: 'national', label: '국가계약' }, { id: 'local', label: '지방계약' }, { id: 'private', label: '민간 계약' }
 ] as const;
 export type ContractBasis = typeof CONTRACT_BASES[number]['id'];
+/** What kind of text it is. The kind sets which expressions are looked for (`genre`, engine_runtime/sejong/diagnose.py);
+ * a contract is chosen by its legal basis instead (`contract`). */
+export const DOCUMENT_TYPES = [
+  { id: 'report', label: '보고서·제안서', genre: 'report' }, { id: 'blog', label: '블로그', genre: 'blog' },
+  { id: 'notice', label: '공지·안내문', genre: 'notice' }, { id: 'promotion', label: '홍보글', genre: 'notice' }
+] as const;
+export type DocumentType = typeof DOCUMENT_TYPES[number]['id'];
+/** How statements end. Without a choice every sentence keeps its own ending. */
+export const ENDINGS = [
+  { id: 'nominal', label: '~함, ~음' }, { id: 'haera', label: '~한다' }, { id: 'hapsyo', label: '~합니다' }, { id: 'haeyo', label: '~해요' }
+] as const;
+export type Ending = typeof ENDINGS[number]['id'];
 export interface BanRule { term: string; use?: string }
-export interface RewriteRules { version: 1; keep: string[]; ban: BanRule[]; contract?: ContractBasis; strict: boolean }
+export interface RewriteRules { version: 1; keep: string[]; ban: BanRule[]; contract?: ContractBasis; strict: boolean;
+  documentType?: DocumentType;
+  /** Corrections of spelling and spacing only; absent = wording as well. A contract always has it. */
+  range?: 'spelling';
+  ending?: Ending }
 
 /** What finalize lists beside the text (engine_runtime/sejong/terms.py report): nothing in it was changed. */
 export interface RulesFindings {
@@ -18,6 +34,9 @@ export interface RulesFindings {
   basisTotal: number;
   plain: Array<{ term: string; plain: string; sentence: string }>;
   plainTotal: number;
+  /** Statements that still end another way than the chosen ending. */
+  ending: Array<{ sentence: string }>;
+  endingTotal: number;
 }
 
 const MAX_WORDS = 300, MIN_CHARS = 2, MAX_CHARS = 60;
@@ -53,9 +72,9 @@ export function parseRules(value: unknown): RewriteRules | undefined {
   if (value === undefined || value === null) return undefined;
   if (typeof value !== 'object' || Array.isArray(value)) throw new Error('규칙 형식을 확인해 주세요.');
   const input = value as Record<string, unknown>;
-  if (Object.keys(input).some(key => !['version', 'keep', 'ban', 'contract', 'strict'].includes(key)) ||
+  if (Object.keys(input).some(key => !['version', 'keep', 'ban', 'contract', 'strict', 'documentType', 'range', 'ending'].includes(key)) ||
       (input.version !== undefined && input.version !== 1)) {
-    throw new Error('규칙에는 keep, ban, contract, strict만 넣을 수 있습니다.');
+    throw new Error('규칙에는 keep, ban, contract, strict, documentType, range, ending만 넣을 수 있습니다.');
   }
   const keep = [...new Set(list(input.keep, '지킬 낱말').map(item => word(item, '지킬 낱말')))];
   const ban = new Map<string, BanRule>();
@@ -74,15 +93,27 @@ export function parseRules(value: unknown): RewriteRules | undefined {
   }
   if (strict !== undefined && typeof strict !== 'boolean') throw new Error('strict는 true 또는 false입니다.');
   if ([...ban.keys()].some(term => keep.includes(term.replace(/^~+/u, '')))) throw new Error('같은 말이 지킬 낱말과 금지어에 함께 있습니다.');
-  if (!keep.length && !ban.size && !contract) return undefined;
-  return { version: 1, keep, ban: [...ban.values()], ...(contract ? { contract: contract as ContractBasis } : {}), strict: strict ?? true };
+  const choice = <T extends string>(value: unknown, allowed: readonly T[], message: string): T | undefined => {
+    if (value === undefined || value === null) return undefined;
+    if (!allowed.includes(value as T)) throw new Error(message);
+    return value as T;
+  };
+  const documentType = choice(input.documentType, DOCUMENT_TYPES.map(type => type.id), '문서 종류는 report, blog, notice, promotion 중 하나입니다. 계약서는 contract로 정해 주세요.');
+  const range = choice(input.range, ['wording', 'spelling'], 'range는 wording(표현까지) 또는 spelling(맞춤법만)입니다.');
+  const ending = choice(input.ending, ['keep', ...ENDINGS.map(item => item.id)], '끝맺음은 keep, nominal, haera, hapsyo, haeyo 중 하나입니다.');
+  if (contract && documentType) throw new Error('계약서와 다른 문서 종류를 함께 고를 수 없습니다.');
+  if (contract && range === 'wording') throw new Error('계약서는 맞춤법만 고칩니다. range를 빼거나 spelling으로 보내 주세요.');
+  const spelling = Boolean(contract) || range === 'spelling';
+  if (!keep.length && !ban.size && !contract && !documentType && !spelling && (!ending || ending === 'keep')) return undefined;
+  return { version: 1, keep, ban: [...ban.values()], ...(contract ? { contract: contract as ContractBasis } : {}), strict: strict ?? true,
+    ...(documentType ? { documentType } : {}), ...(spelling ? { range: 'spelling' as const } : {}), ...(ending && ending !== 'keep' ? { ending } : {}) };
 }
 
 /** Why this portal cannot apply the rules, or undefined when it can. */
 export function rulesProblem(rules: RewriteRules | undefined, engine: 'legacy' | 'v2', strength: RewriteStrength | undefined): string | undefined {
   if (!rules) return undefined;
-  if (engine !== 'v2') return '지킬 낱말, 금지어, 계약 용어 잠금은 슈퍼세종엔진으로 켠 포털에서만 쓸 수 있습니다.';
-  if (strength === 'rewrite') return "지킬 낱말, 금지어, 계약 용어 잠금은 '매우 강하게(다시쓰기)'에서 쓸 수 없습니다. 다른 강도를 골라 주세요.";
+  if (engine !== 'v2') return '문서 종류와 글 규칙은 슈퍼세종엔진으로 켠 포털에서만 쓸 수 있습니다.';
+  if (strength === 'rewrite') return "문서 종류와 글 규칙은 '매우 강하게(다시쓰기)'에서 쓸 수 없습니다. 다른 강도를 골라 주세요.";
   return undefined;
 }
 

@@ -518,6 +518,7 @@ textarea:focus {
 .rules-controls p { margin: 8px 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
 .rules-row { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; font-size: 14px; }
 .rules-row select { margin-left: 6px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
+.rules-choices { margin-top: 12px; }
 .rules-controls .rules-note { color: var(--warning); }
 .rules-report h3 { margin: 12px 0 4px; font-size: 14px; }
 .rules-report h3:first-of-type { margin-top: 6px; }

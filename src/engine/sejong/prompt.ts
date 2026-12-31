@@ -39,6 +39,10 @@ export const NIKL_REVIEW_TYPES = [
   '불필요한 명사화·번역 투(…이 가능하다, …이 이루어지다, …을 진행하다)', '군더더기·중복 표현'
 ] as const;
 
+/** The types a job may name when only spelling is corrected: spelling, spacing, marks, loan words, and particles such as
+ * 로서/로써. */
+const SPELLING_TYPES: readonly number[] = [3, 16, 17, 18, 19];
+
 /** "06 주어와 서술어의 부적절한 호응" → 6; a reason naming no type → null. */
 export function reviewTypeOf(reason: string): number | null {
   const numbered = /^\s*(?:NIKL[-\s]?)?0?([1-9]|1[0-9]|2[0-7])(?![0-9])/u.exec(reason);
@@ -355,8 +359,14 @@ export function buildSejongPrompt(input: SejongPromptInput): string {
 이번 호출은 검증에 걸린 요청만 다시 다루는 재시도 1회다. 아래 [요청] 밖의 문장은 다루지 않는다. 지적된 문제 없이 고칠 수 없으면 그 요청을 생략한다. 생략하면 원문이 유지된다.
 ${items.map(item => `${item.id} 이전 답: ${item.violations.map(violationKo).join(' ')}`).join('\n')}`);
   }
-  if (views.length) {
-    sections.push(`[말투 시트] 요청 문장의 원문 말투. 고친 문장도 이 말투로 끝낸다.\n${views.map(v => voiceSheetLine(v.sentence, v.keep)).join('\n')}`);
+  // The owner chose how statements end: those requests replace the last word the contract otherwise locks.
+  const ending = views.filter(v => v.item.request?.rules.includes('USER-ENDING'));
+  const locked = views.filter(v => !ending.includes(v));
+  if (ending.length) {
+    sections.push(`[끝맺음] 다음 요청은 글쓴이가 끝맺음을 바꾸기로 한 문장이다: ${ending.map(v => v.item.id).join(', ')}. 이 문장에는 말투 잠금의 '마지막 어절' 규칙을 적용하지 않고, 아래에 적힌 끝맺음으로 마지막 서술어를 바꾼다. 나머지 계약은 그대로 지킨다. 이 요청은 생략하지 않고 모두 답한다.\n${unique(ending.flatMap(v => v.item.request!.guides.filter(guide => guide.startsWith('글쓴이가 고른 끝맺음')))).join('\n')}`);
+  }
+  if (locked.length) {
+    sections.push(`[말투 시트] 요청 문장의 원문 말투. 고친 문장도 이 말투로 끝낸다.\n${locked.map(v => voiceSheetLine(v.sentence, v.keep)).join('\n')}`);
   }
   // Context only, never a decision input (OD 1); left out of the retry, which carries no extra hints.
   if (attempt === 1 && plan.profile.line.trim()) {
@@ -368,11 +378,16 @@ ${items.map(item => `${item.id} 이전 답: ${item.violations.map(violationKo).j
     const candidates = plan.sentences
       .map((sentence, index) => ({ id: sentence.id, text: view.text(index), kind: sentence.kind }))
       .filter(sentence => !requested.has(sentence.id) && sentence.kind !== 'heading' && sentence.text.trim());
-    sections.push(`[열린 검토]
+    const spelling = plan.rules?.range === 'spelling';
+    const types = NIKL_REVIEW_TYPES.map((name, index) => `${String(index + 1).padStart(2, '0')} ${name}`)
+      .filter((_, index) => !spelling || SPELLING_TYPES.includes(index + 1));
+    sections.push(`${spelling ? `[맞춤법 검토]
+이 글은 맞춤법만 고친다. 아래 [문장 목록]을 모두 읽고 맞춤법, 띄어쓰기, 문장 부호가 틀린 문장만 고른다. 낱말을 다른 말로 바꾸거나 넣거나 빼지 않는다. 표현이 어색해도 맞춤법이 맞으면 고르지 않는다.
+` : ''}[열린 검토]
 [요청] 밖의 문장도 아래 [문장 목록]에서 검토할 수 있다. 아래 유형 중 하나에 분명히 해당하는 오류나 어색함이 있는 문장만 최대 ${plan.openReview.maxSentences}개 고른다. 해당하는 유형이 없으면 고르지 않는다. 고르지 않는 것도 정상 결과다.
 - 고른 문장은 문장 ID(S…)를 id로 쓰고 그 문장 전체를 고친 결과를 text에 담는다. reason은 유형 번호와 이름으로 쓴다(예: "06 주어와 서술어의 부적절한 호응").
 - 오류인 부분만 고친다. 위 계약(말투 잠금, 의미 보존, [보호] 구간)을 그대로 지키고 문장을 나누지 않는다.
-유형: ${NIKL_REVIEW_TYPES.map((name, index) => `${String(index + 1).padStart(2, '0')} ${name}`).join(' / ')}
+유형: ${types.join(' / ')}
 [문장 목록]
 ${block('SENTENCES', nonce, jsonLines(candidates.map(({ id, text }) => ({ id, text }))))}`);
   }
